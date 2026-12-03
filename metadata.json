@@ -1,0 +1,6 @@
+{
+  "name": "Remindwell",
+  "description": "Clinical appointment reminders, daily schedule operations, online booking, and patient confirmation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
