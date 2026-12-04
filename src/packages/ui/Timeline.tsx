@@ -115,37 +115,41 @@ function TimelineRow({
       >
         <button
           type="button"
+          tabIndex={swipeOpen ? 0 : -1}
           onClick={() => triggerAndClose('confirmed')}
           className="flex-1 bg-emerald-600 active:bg-emerald-700 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
         >
-          <Check className="h-4 w-4" />
+          <Check className="h-4 w-4" aria-hidden="true" />
           Confirm
         </button>
         <button
           type="button"
+          tabIndex={swipeOpen ? 0 : -1}
           onClick={() => {
             setSwipeOpen(false);
             onReschedule(appointment);
           }}
           className="flex-1 bg-amber-500 active:bg-amber-600 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
         >
-          <CalendarClock className="h-4 w-4" />
+          <CalendarClock className="h-4 w-4" aria-hidden="true" />
           Move
         </button>
         <button
           type="button"
+          tabIndex={swipeOpen ? 0 : -1}
           onClick={() => triggerAndClose('no_show')}
           className="flex-1 bg-red-600 active:bg-red-700 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
         >
-          <UserX className="h-4 w-4" />
+          <UserX className="h-4 w-4" aria-hidden="true" />
           No-show
         </button>
         <button
           type="button"
+          tabIndex={swipeOpen ? 0 : -1}
           onClick={() => triggerAndClose('attended')}
           className="flex-1 bg-emerald-900 active:bg-emerald-950 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
         >
-          <CheckCheck className="h-4 w-4" />
+          <CheckCheck className="h-4 w-4" aria-hidden="true" />
           Attended
         </button>
       </div>
@@ -183,7 +187,7 @@ function TimelineRow({
             <button
               type="button"
               onClick={() => (swipeOpen ? setSwipeOpen(false) : onSelect?.(appointment))}
-              className="text-left min-w-0 flex-1 flex items-start gap-3 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-lg"
+              className="text-left min-w-0 flex-1 flex items-start gap-3 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-xl"
             >
               <div
                 aria-hidden="true"
@@ -220,18 +224,19 @@ function TimelineRow({
             <button
               type="button"
               onClick={() => setSwipeOpen((s) => !s)}
+              aria-expanded={swipeOpen}
               aria-label={
                 swipeOpen
                   ? `Close actions for ${appointment.patientName}`
                   : `Status actions for ${appointment.patientName}`
               }
-              className={`md:hidden min-h-[44px] min-w-[44px] -mr-1.5 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 ${
+              className={`md:hidden min-h-[44px] min-w-[44px] -mr-1.5 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                 swipeOpen
                   ? 'bg-slate-900 text-white'
-                  : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
               }`}
             >
-              <SlidersHorizontal className="h-4 w-4" />
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 

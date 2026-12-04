@@ -9,3 +9,4 @@ export * from './Timeline';
 export * from './DateStrip';
 export * from './SlotGrid';
 export * from './BookingWizard';
+export * from './PaymentLogos';

@@ -9,11 +9,14 @@ import {
   AlertCircle,
   SlidersHorizontal,
   ChevronRight,
+  Plus,
 } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
 import type {
   Appointment,
   AppointmentStatus,
+  DischubPaymentMethod,
+  Patient,
   Provider,
   Service,
 } from '../../packages/core/schemas/remindwell';
@@ -26,8 +29,11 @@ import {
 } from '../../packages/core/utils/format';
 import { downloadAppointmentsCSV } from '../../packages/core/utils/ics';
 import {
+  ALL_DISCHUB_METHOD_IDS,
   Button,
+  DISCHUB_METHODS,
   Drawer,
+  PaymentMethodLogo,
   SelectInput,
   STATUS_ACCENT_BAR,
   STATUS_LABELS,
@@ -64,8 +70,22 @@ export function AppointmentsPage() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
   const [selected, setSelected] = useState<Appointment | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  // Create Appointment Drawer
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState('');
+  const [createForm, setCreateForm] = useState({
+    patientId: '',
+    serviceId: '',
+    providerId: '',
+    date: defaultStart,
+    startTime: '10:00',
+    paymentMethod: '' as '' | DischubPaymentMethod,
+  });
 
   const activeFilterCount = useMemo(() => {
     let n = 0;
@@ -90,6 +110,7 @@ export function AppointmentsPage() {
       setAppointments(res.appointments);
       setProviders(res.providers);
       setServices(res.services);
+      setPatients(res.patients);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load appointments.');
     } finally {
@@ -170,6 +191,47 @@ export function AppointmentsPage() {
     }
   };
 
+  const openCreateDrawer = () => {
+    const firstSvc = services[0];
+    setCreateForm({
+      patientId: patients[0]?.id ?? '',
+      serviceId: firstSvc?.id ?? '',
+      providerId: firstSvc?.providerIds[0] ?? providers[0]?.id ?? '',
+      date: startDate,
+      startTime: '11:00',
+      paymentMethod: '',
+    });
+    setCreateErr('');
+    setCreateOpen(true);
+  };
+
+  const handleCreateAppointment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createForm.patientId || !createForm.serviceId || !createForm.providerId) {
+      setCreateErr('Please select patient, service, and clinician.');
+      return;
+    }
+    setCreating(true);
+    setCreateErr('');
+    try {
+      const created = await remindwellApi.createAppointment({
+        patientId: createForm.patientId,
+        serviceId: createForm.serviceId,
+        providerId: createForm.providerId,
+        date: createForm.date,
+        startTime: createForm.startTime,
+        paymentMethod: createForm.paymentMethod || undefined,
+      });
+      setCreateOpen(false);
+      showToast(`Created appointment ${created.refCode}`, 'success');
+      await loadData();
+    } catch (err) {
+      setCreateErr(err instanceof Error ? err.message : 'Unable to schedule appointment.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -181,16 +243,27 @@ export function AppointmentsPage() {
             {filtered.length} scheduled · {formatLongDate(startDate)} – {formatLongDate(endDate)}
           </p>
         </div>
-        <Button variant="secondary" onClick={handleExportCSV}>
-          <Download className="h-4 w-4" />
-          Export CSV
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="secondary" onClick={handleExportCSV}>
+            <Download className="h-4 w-4" />
+            Export CSV
+          </Button>
+          <Button
+            variant="primary"
+            onClick={openCreateDrawer}
+            className="bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 border-0"
+          >
+            <Plus className="h-4 w-4" />
+            New appointment
+          </Button>
+        </div>
       </div>
 
       {/* Mobile compact search + filter toggle so list stays above fold */}
       <div className="md:hidden flex items-center gap-2">
         <div className="relative flex-1">
           <TextInput
+            aria-label="Search appointments by patient, phone, or reference"
             placeholder="Search patient, phone, or ref..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -376,8 +449,15 @@ export function AppointmentsPage() {
                   {filtered.map((apt) => (
                     <tr
                       key={apt.id}
+                      tabIndex={0}
                       onClick={() => setSelected(apt)}
-                      className="hover:bg-slate-50/90 cursor-pointer transition-colors"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelected(apt);
+                        }
+                      }}
+                      className="hover:bg-slate-50/90 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-teal-50/50"
                     >
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className="font-medium text-slate-900 block">
@@ -403,7 +483,12 @@ export function AppointmentsPage() {
                         <StatusPill status={apt.status} />
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono text-xs font-semibold text-slate-800 tabular-nums whitespace-nowrap">
-                        {formatCurrency(apt.priceCents)}
+                        <div className="inline-flex items-center gap-2">
+                          {apt.depositPaid && apt.paymentMethod && (
+                            <PaymentMethodLogo method={apt.paymentMethod} size="sm" />
+                          )}
+                          <span>{formatCurrency(apt.priceCents)}</span>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -485,6 +570,23 @@ export function AppointmentsPage() {
               </Link>
             </div>
 
+            {selected.depositPaid && selected.paymentMethod && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <PaymentMethodLogo method={selected.paymentMethod} size="sm" />
+                  <div>
+                    <p className="text-xs font-semibold text-emerald-950">Dischub deposit paid</p>
+                    <p className="text-[11px] text-emerald-800">
+                      {DISCHUB_METHODS[selected.paymentMethod].name}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums">
+                  {formatCurrency(selected.depositAmountCents ?? 0)}
+                </span>
+              </div>
+            )}
+
             <div className="space-y-3 pt-2">
               <h3 className="text-xs font-medium text-slate-500">History</h3>
               {selected.history.length === 0 ? (
@@ -505,6 +607,97 @@ export function AppointmentsPage() {
             </div>
           </div>
         )}
+      </Drawer>
+
+      {/* New Appointment Drawer */}
+      <Drawer
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="New appointment"
+        subtitle="Create a scheduled clinic visit"
+      >
+        <form onSubmit={handleCreateAppointment} className="space-y-4">
+          <SelectInput
+            label="Patient"
+            value={createForm.patientId}
+            onChange={(e) => setCreateForm((f) => ({ ...f, patientId: e.target.value }))}
+          >
+            {patients.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.phone})
+              </option>
+            ))}
+          </SelectInput>
+          <SelectInput
+            label="Service"
+            value={createForm.serviceId}
+            onChange={(e) => setCreateForm((f) => ({ ...f, serviceId: e.target.value }))}
+          >
+            {services.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.durationMinutes} min · {formatCurrency(s.priceCents)})
+              </option>
+            ))}
+          </SelectInput>
+          <SelectInput
+            label="Clinician"
+            value={createForm.providerId}
+            onChange={(e) => setCreateForm((f) => ({ ...f, providerId: e.target.value }))}
+          >
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </SelectInput>
+          <div className="grid grid-cols-2 gap-3">
+            <TextInput
+              type="date"
+              label="Date"
+              value={createForm.date}
+              onChange={(e) => setCreateForm((f) => ({ ...f, date: e.target.value }))}
+            />
+            <TextInput
+              type="time"
+              label="Time"
+              value={createForm.startTime}
+              onChange={(e) => setCreateForm((f) => ({ ...f, startTime: e.target.value }))}
+            />
+          </div>
+          <SelectInput
+            label="Dischub deposit method (optional)"
+            value={createForm.paymentMethod}
+            onChange={(e) =>
+              setCreateForm((f) => ({
+                ...f,
+                paymentMethod: e.target.value as '' | DischubPaymentMethod,
+              }))
+            }
+          >
+            <option value="">No deposit recorded now</option>
+            {ALL_DISCHUB_METHOD_IDS.map((m) => (
+              <option key={m} value={m}>
+                {DISCHUB_METHODS[m].name} ({DISCHUB_METHODS[m].subtitle})
+              </option>
+            ))}
+          </SelectInput>
+
+          {createErr && (
+            <p role="alert" className="text-xs text-red-600 font-medium">
+              {createErr}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={creating}>
+              <Plus className="h-4 w-4" />
+              Schedule visit
+            </Button>
+          </div>
+        </form>
       </Drawer>
     </div>
   );

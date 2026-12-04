@@ -18,6 +18,7 @@ import {
   CalendarOff,
   BellRing,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
 import {
@@ -25,6 +26,8 @@ import {
   type Branch,
   type CalendarConnection,
   type DayKey,
+  type DischubConfig,
+  type DischubPaymentMethod,
   type Provider,
   type ProviderAvailability,
   type ReminderChannel,
@@ -35,7 +38,11 @@ import {
 } from '../../packages/core/schemas/remindwell';
 import { formatCurrency, formatShortDate } from '../../packages/core/utils/format';
 import {
+  ALL_DISCHUB_METHOD_IDS,
   Button,
+  DISCHUB_METHODS,
+  DischubLogo,
+  PaymentMethodLogo,
   SelectInput,
   Skeleton,
   TextareaInput,
@@ -51,6 +58,7 @@ type SettingsTab =
   | 'availability'
   | 'timeoff'
   | 'reminders'
+  | 'payments'
   | 'team'
   | 'calendar';
 
@@ -58,9 +66,10 @@ const TABS: Array<{ key: SettingsTab; label: string; icon: React.ComponentType<{
   { key: 'branch', label: 'Branch', icon: Building2 },
   { key: 'services', label: 'Services', icon: BriefcaseMedical },
   { key: 'providers', label: 'Providers', icon: Stethoscope },
-  { key: 'availability', label: 'Availability', icon: Clock },
+  { key: 'availability', label: 'Hours', icon: Clock },
   { key: 'timeoff', label: 'Time off', icon: CalendarOff },
   { key: 'reminders', label: 'Reminders', icon: BellRing },
+  { key: 'payments', label: 'Dischub', icon: Wallet },
   { key: 'team', label: 'Team', icon: Users },
   { key: 'calendar', label: 'Calendar', icon: Calendar },
 ];
@@ -114,6 +123,8 @@ export function SettingsPage() {
   const [reminders, setReminders] = useState<ReminderStep[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [calendarConn, setCalendarConn] = useState<CalendarConnection | null>(null);
+  const [dischubDraft, setDischubDraft] = useState<DischubConfig | null>(null);
+  const [savingDischub, setSavingDischub] = useState(false);
 
   // Branch form
   const [branchDraft, setBranchDraft] = useState<Branch | null>(null);
@@ -185,6 +196,7 @@ export function SettingsPage() {
       setReminders(res.reminderSequences);
       setTeam(res.team);
       setCalendarConn(res.calendarConnection);
+      setDischubDraft(res.dischubConfig);
       setAvailProviderId((prev) => prev || res.providers[0]?.id || '');
       setTimeOffForm((prev) => ({
         ...prev,
@@ -518,6 +530,34 @@ export function SettingsPage() {
     showToast('Google Calendar disconnected', 'info');
   };
 
+  const toggleDischubMethod = (methodId: DischubPaymentMethod) => {
+    if (!dischubDraft) return;
+    const exists = dischubDraft.enabledMethods.includes(methodId);
+    if (exists && dischubDraft.enabledMethods.length <= 1) {
+      showToast('Keep at least one local payment method active', 'info');
+      return;
+    }
+    const next = exists
+      ? dischubDraft.enabledMethods.filter((m) => m !== methodId)
+      : [...dischubDraft.enabledMethods, methodId];
+    setDischubDraft({ ...dischubDraft, enabledMethods: next });
+  };
+
+  const handleSaveDischub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dischubDraft) return;
+    setSavingDischub(true);
+    try {
+      const saved = await remindwellApi.saveDischubConfig(dischubDraft);
+      setDischubDraft(saved);
+      showToast('Dischub gateway configuration saved', 'success');
+    } catch {
+      showToast('Unable to save Dischub settings', 'error');
+    } finally {
+      setSavingDischub(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -539,9 +579,9 @@ export function SettingsPage() {
         </p>
       </div>
 
-      {/* Mobile / Tablet horizontal tabs */}
+      {/* Mobile / Tablet Zero-Scroll 3x3 Tab Grid */}
       <div
-        className="lg:hidden flex gap-1.5 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1"
+        className="lg:hidden grid grid-cols-3 gap-1.5"
         role="tablist"
         aria-label="Settings sections"
       >
@@ -554,14 +594,14 @@ export function SettingsPage() {
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(key)}
-              className={`min-h-[42px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                  ? 'bg-gradient-to-r from-slate-900 to-teal-950 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{label}</span>
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{label}</span>
             </button>
           );
         })}
@@ -580,10 +620,10 @@ export function SettingsPage() {
                 key={key}
                 type="button"
                 onClick={() => setActiveTab(key)}
-                className={`flex items-center gap-2.5 px-3 min-h-[40px] rounded-xl text-sm transition-colors text-left cursor-pointer ${
+                className={`flex items-center gap-2.5 px-3 min-h-[40px] rounded-xl text-sm transition-all text-left cursor-pointer ${
                   isActive
-                    ? 'bg-teal-50/80 text-teal-950 font-semibold'
-                    : 'text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900'
+                    ? 'bg-gradient-to-r from-teal-50 to-emerald-50/50 text-teal-950 font-semibold border border-teal-200/70'
+                    : 'text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900 border border-transparent'
                 }`}
               >
                 <Icon
@@ -708,7 +748,7 @@ export function SettingsPage() {
                 <div>
                   <h2 className="text-base font-semibold text-slate-900">Services</h2>
                   <p className="text-xs text-slate-500">
-                    Manage visit types, pricing, assigned providers, and Paynow deposits.
+                    Manage visit types, pricing, assigned providers, and Dischub deposits.
                   </p>
                 </div>
                 {editingServiceId !== 'new' && (
@@ -801,7 +841,7 @@ export function SettingsPage() {
                       checked={serviceForm.requireDeposit}
                       onChange={(val) => setServiceForm({ ...serviceForm, requireDeposit: val })}
                       label="Require deposit"
-                      description="Collect upfront via Paynow during online booking"
+                      description="Collect upfront via Dischub local payment methods during online booking"
                     />
                     {serviceForm.requireDeposit && (
                       <div className="w-full sm:w-40">
@@ -1384,7 +1424,155 @@ export function SettingsPage() {
             </div>
           )}
 
-          {/* 8. CALENDAR */}
+          {/* 7. DISCHUB PAYMENTS GATEWAY */}
+          {activeTab === 'payments' && dischubDraft && (
+            <form
+              onSubmit={handleSaveDischub}
+              className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 max-w-3xl space-y-6 shadow-xs"
+            >
+              <div className="rounded-xl bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <DischubLogo dark compact />
+                  <p className="text-xs text-slate-300">
+                    Accept EcoCash, InnBucks, OneMoney, O'mari, ZimSwitch, Visa & Mastercard on your
+                    public booking checkout.
+                  </p>
+                </div>
+                <Link to="/app/payments" className="shrink-0">
+                  <button
+                    type="button"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    Open ledger
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </button>
+                </Link>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <ToggleSwitch
+                  checked={dischubDraft.enabled}
+                  onChange={(val) => setDischubDraft({ ...dischubDraft, enabled: val })}
+                  label="Enable Dischub Checkout"
+                  description="Show local mobile wallets and cards when a service requires a deposit"
+                />
+                <div className="inline-flex p-1 rounded-xl bg-slate-100 shrink-0">
+                  {(['live', 'sandbox'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setDischubDraft({ ...dischubDraft, mode })}
+                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold capitalize cursor-pointer transition-all ${
+                        dischubDraft.mode === mode
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-500 hover:text-slate-900'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <TextInput
+                  label="Dischub Merchant ID"
+                  value={dischubDraft.merchantId}
+                  onChange={(e) => setDischubDraft({ ...dischubDraft, merchantId: e.target.value })}
+                />
+                <TextInput
+                  label="Merchant display name"
+                  value={dischubDraft.merchantName}
+                  onChange={(e) =>
+                    setDischubDraft({ ...dischubDraft, merchantName: e.target.value })
+                  }
+                />
+                <SelectInput
+                  label="Settlement currency"
+                  value={dischubDraft.settlementCurrency}
+                  onChange={(e) =>
+                    setDischubDraft({
+                      ...dischubDraft,
+                      settlementCurrency: e.target.value as 'USD' | 'ZiG',
+                    })
+                  }
+                >
+                  <option value="USD">USD — US Dollar</option>
+                  <option value="ZiG">ZiG — Zimbabwe Gold</option>
+                </SelectInput>
+                <TextInput
+                  label="Settlement bank / wallet account"
+                  value={dischubDraft.settlementAccount}
+                  onChange={(e) =>
+                    setDischubDraft({ ...dischubDraft, settlementAccount: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="space-y-3 pt-2 border-t border-slate-100">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Enabled local payment methods
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Select which rails patients can choose during online deposit checkout.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {ALL_DISCHUB_METHOD_IDS.map((mId) => {
+                    const active = dischubDraft.enabledMethods.includes(mId);
+                    const meta = DISCHUB_METHODS[mId];
+                    return (
+                      <button
+                        key={mId}
+                        type="button"
+                        onClick={() => toggleDischubMethod(mId)}
+                        className={`rounded-xl border p-3 flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${
+                          active
+                            ? 'border-teal-600 bg-gradient-to-r from-teal-50/70 to-emerald-50/30 ring-1 ring-teal-600/20'
+                            : 'border-slate-200 bg-white hover:border-slate-300 opacity-65'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <PaymentMethodLogo method={mId} size="md" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">{meta.name}</p>
+                            <p className="text-[11px] text-slate-500 truncate">{meta.subtitle}</p>
+                          </div>
+                        </div>
+                        <span
+                          className={`h-5 w-5 rounded-full flex items-center justify-center shrink-0 ${
+                            active
+                              ? 'bg-teal-700 text-white'
+                              : 'border border-slate-300 bg-slate-50'
+                          }`}
+                        >
+                          {active && <Check className="h-3 w-3" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <ToggleSwitch
+                  checked={dischubDraft.autoCaptureDeposit}
+                  onChange={(val) =>
+                    setDischubDraft({ ...dischubDraft, autoCaptureDeposit: val })
+                  }
+                  label="Auto-confirm appointment on deposit"
+                  description="Immediately mark visits as Confirmed once Dischub verifies payment"
+                />
+                <Button type="submit" variant="primary" loading={savingDischub}>
+                  Save Dischub settings
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {/* 9. CALENDAR */}
           {activeTab === 'calendar' && calendarConn && (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 max-w-2xl space-y-5 shadow-xs">
               <div className="flex items-start gap-4">

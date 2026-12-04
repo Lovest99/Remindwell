@@ -4,6 +4,12 @@ import { MapPin, Phone } from 'lucide-react';
 import { remindwellApi } from '../packages/core/api-client/remindwell';
 import type { Branch } from '../packages/core/schemas/remindwell';
 
+const BOOKING_STEPS = [
+  { num: 1, label: 'Service' },
+  { num: 2, label: 'Time' },
+  { num: 3, label: 'Details' },
+] as const;
+
 export function BookingShell() {
   const { branchSlug } = useParams();
   const location = useLocation();
@@ -40,11 +46,18 @@ export function BookingShell() {
   const currentStep = pathTail === '' ? 1 : pathTail.startsWith('confirm') ? 3 : 2;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-slate-50 to-slate-100/70 text-slate-900 flex flex-col">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       {/* Clean brand header — no navigation links */}
       <header className="bg-white border-b border-slate-200/90">
         <div className="max-w-[600px] mx-auto px-4 sm:px-6 py-4 flex items-center gap-3.5">
-          <div className="h-11 w-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold tracking-tight shrink-0">
+          <div
+            aria-hidden="true"
+            className="h-11 w-11 rounded-2xl bg-gradient-to-br from-teal-700 via-teal-900 to-slate-900 text-white flex items-center justify-center text-sm font-bold tracking-tight shrink-0 shadow-xs"
+          >
             {initials}
           </div>
           <div className="min-w-0">
@@ -60,29 +73,36 @@ export function BookingShell() {
           </div>
         </div>
 
-        {/* Quiet 3-step progress indicator (non-interactive, no nav) */}
+        {/* Accessible 3-step progress indicator (non-interactive, no nav) */}
         {!isDone && (
-          <div className="max-w-[600px] mx-auto px-4 sm:px-6 pb-3">
-            <div className="flex items-center gap-2 text-[11px] text-slate-400 mb-1.5">
-              <span className={currentStep >= 1 ? 'text-slate-800 font-semibold' : ''}>
-                1. Service
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className={currentStep >= 2 ? 'text-slate-800 font-semibold' : ''}>
-                2. Time
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className={currentStep >= 3 ? 'text-slate-800 font-semibold' : ''}>
-                3. Details
-              </span>
-            </div>
+          <div
+            className="max-w-[600px] mx-auto px-4 sm:px-6 pb-3"
+            aria-label={`Booking progress: step ${currentStep} of 3`}
+          >
+            <ol className="flex items-center gap-2 text-[11px] text-slate-400 mb-1.5">
+              {BOOKING_STEPS.map((step, idx) => (
+                <React.Fragment key={step.num}>
+                  {idx > 0 && <li aria-hidden="true">·</li>}
+                  <li
+                    aria-current={currentStep === step.num ? 'step' : undefined}
+                    className={
+                      step.num <= currentStep ? 'text-slate-900 font-semibold' : ''
+                    }
+                  >
+                    {step.num}. {step.label}
+                  </li>
+                </React.Fragment>
+              ))}
+            </ol>
             <div className="grid grid-cols-3 gap-1.5" aria-hidden="true">
-              {[1, 2, 3].map((step) => (
+              {BOOKING_STEPS.map((step) => (
                 <div
-                  key={step}
-                  className={`h-1 rounded-full transition-colors ${
-                    step <= currentStep ? 'bg-slate-900' : 'bg-slate-200'
-                  }`}
+                  key={step.num}
+                  className="h-1 rounded-full transition-colors duration-200"
+                  style={{
+                    backgroundColor:
+                      step.num <= currentStep ? 'var(--brand-primary, #0f766e)' : '#e2e8f0',
+                  }}
                 />
               ))}
             </div>
@@ -91,8 +111,10 @@ export function BookingShell() {
       </header>
 
       {/* Centered 600px container */}
-      <main className="flex-1 w-full max-w-[600px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        <Outlet context={{ branch }} />
+      <main id="main-content" className="flex-1 w-full max-w-[600px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <div key={location.pathname} className="animate-page-in">
+          <Outlet context={{ branch }} />
+        </div>
       </main>
 
       {/* Quiet clinic contact footer */}
@@ -100,7 +122,15 @@ export function BookingShell() {
         <footer className="max-w-[600px] w-full mx-auto px-4 sm:px-6 pb-8 pt-2 text-center">
           <p className="text-xs text-slate-400 inline-flex items-center justify-center gap-1.5 flex-wrap">
             <Phone className="h-3 w-3" aria-hidden="true" />
-            <span>Need help? Call {branch.phone}</span>
+            <span>
+              Need help? Call{' '}
+              <a
+                href={`tel:${branch.phone.replace(/\s+/g, '')}`}
+                className="text-slate-600 hover:text-slate-900 underline-offset-2 hover:underline"
+              >
+                {branch.phone}
+              </a>
+            </span>
             <span aria-hidden="true">·</span>
             <span>Times in {branch.timezone}</span>
           </p>

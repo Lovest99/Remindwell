@@ -19,6 +19,57 @@ export type ReminderChannel = z.infer<typeof ReminderChannelSchema>;
 export const ReminderStepKeySchema = z.enum(['24h', '2h', 'followup']);
 export type ReminderStepKey = z.infer<typeof ReminderStepKeySchema>;
 
+export const DischubPaymentMethodSchema = z.enum([
+  'ecocash',
+  'onemoney',
+  'innbucks',
+  'omari',
+  'zimswitch',
+  'visa',
+  'mastercard',
+]);
+export type DischubPaymentMethod = z.infer<typeof DischubPaymentMethodSchema>;
+
+export const TenantPlanSchema = z.enum(['starter', 'growth', 'enterprise']);
+export type TenantPlan = z.infer<typeof TenantPlanSchema>;
+
+export const TenantStatusSchema = z.enum(['active', 'trial', 'suspended']);
+export type TenantStatus = z.infer<typeof TenantStatusSchema>;
+
+export const PaymentStatusSchema = z.enum(['paid', 'pending', 'refunded', 'failed']);
+export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+
+export const DischubConfigSchema = z.object({
+  enabled: z.boolean(),
+  mode: z.enum(['live', 'sandbox']),
+  merchantId: z.string().min(3),
+  merchantName: z.string().min(2),
+  settlementCurrency: z.enum(['USD', 'ZiG']),
+  settlementAccount: z.string().min(3),
+  enabledMethods: z.array(DischubPaymentMethodSchema),
+  autoCaptureDeposit: z.boolean(),
+});
+export type DischubConfig = z.infer<typeof DischubConfigSchema>;
+
+export const DischubTransactionSchema = z.object({
+  id: z.string(),
+  tenantId: z.string(),
+  reference: z.string(),
+  appointmentId: z.string().optional(),
+  appointmentRef: z.string().optional(),
+  patientName: z.string(),
+  patientPhone: z.string(),
+  serviceName: z.string(),
+  amountCents: z.number().int().min(0),
+  gatewayFeeCents: z.number().int().min(0),
+  currency: z.enum(['USD', 'ZiG']),
+  method: DischubPaymentMethodSchema,
+  status: PaymentStatusSchema,
+  payerAccount: z.string(),
+  createdAt: z.string(),
+});
+export type DischubTransaction = z.infer<typeof DischubTransactionSchema>;
+
 export const BranchSchema = z.object({
   id: z.string(),
   orgName: z.string().min(2),
@@ -33,6 +84,36 @@ export const BranchSchema = z.object({
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Valid hex color required'),
 });
 export type Branch = z.infer<typeof BranchSchema>;
+
+export const TenantSchema = z.object({
+  id: z.string(),
+  orgName: z.string().min(2, 'Organization name is required'),
+  slug: z
+    .string()
+    .min(2, 'Slug is required')
+    .regex(/^[a-z0-9-]+$/, 'Lowercase letters, numbers, and hyphens only'),
+  city: z.string().min(2),
+  country: z.string().default('Zimbabwe'),
+  ownerName: z.string().min(2),
+  ownerEmail: z.string().email('Valid owner email is required'),
+  plan: TenantPlanSchema,
+  status: TenantStatusSchema,
+  monthlyFeeCents: z.number().int().min(0),
+  brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  branchCount: z.number().int().min(1),
+  dischubEnabled: z.boolean(),
+  createdAt: z.string(),
+});
+export type Tenant = z.infer<typeof TenantSchema>;
+
+export const PlatformDischubPolicySchema = z.object({
+  platformFeePct: z.number().min(0).max(10),
+  defaultCurrency: z.enum(['USD', 'ZiG']),
+  globalMethods: z.array(DischubPaymentMethodSchema),
+  autoSettlementWindow: z.enum(['instant', 't_plus_1', 'weekly']),
+  webhookEndpoint: z.string(),
+});
+export type PlatformDischubPolicy = z.infer<typeof PlatformDischubPolicySchema>;
 
 export const ServiceSchema = z.object({
   id: z.string(),
@@ -55,6 +136,7 @@ export const ProviderSchema = z.object({
   role: z.string().min(2, 'Role or specialty is required'),
   initials: z.string().min(1).max(3),
   email: z.string().email('Valid email required'),
+  avatarUrl: z.string().optional(),
   active: z.boolean().default(true),
 });
 export type Provider = z.infer<typeof ProviderSchema>;
@@ -160,6 +242,7 @@ export const AppointmentSchema = z.object({
   priceCents: z.number().int(),
   depositAmountCents: z.number().int().optional(),
   depositPaid: z.boolean().optional(),
+  paymentMethod: DischubPaymentMethodSchema.optional(),
   providerId: z.string(),
   providerName: z.string(),
   status: AppointmentStatusSchema,
@@ -203,12 +286,14 @@ export type PublicBookingFormValues = z.infer<typeof PublicBookingFormSchema>;
 export interface PublicBookingRequest {
   branchSlug: string;
   serviceId: string;
-  providerId: string; // 'any' or concrete id
+  providerId: string;
   date: string;
   startTime: string;
   patientName: string;
   patientPhone: string;
   patientEmail?: string;
+  paymentMethod?: DischubPaymentMethod;
+  payerAccount?: string;
 }
 
 export interface PublicBookingResponse {
@@ -218,7 +303,8 @@ export interface PublicBookingResponse {
   confirmUrl: string;
   requiresDeposit: boolean;
   depositAmountCents: number;
-  paynowRedirectUrl?: string;
+  dischubCheckoutRef?: string;
+  transaction?: DischubTransaction;
 }
 
 export interface ConfirmTokenPayload {
@@ -273,4 +359,26 @@ export interface ReportsData {
   weekly: WeeklyReportPoint[];
   topNoShowPatients: TopNoShowPatientRow[];
   providerStats: ProviderReportRow[];
+}
+
+export interface SuperAdminOverview {
+  tenants: Tenant[];
+  activeTenantId: string;
+  policy: PlatformDischubPolicy;
+  metrics: {
+    totalTenants: number;
+    activeTenants: number;
+    totalBranches: number;
+    monthlyRecurringRevenueCents: number;
+    totalPlatformBookings: number;
+    dischubGmvCents: number;
+    dischubFeesCents: number;
+  };
+  monthlyGrowth: Array<{
+    month: string;
+    tenants: number;
+    bookings: number;
+    dischubVolume: number;
+  }>;
+  recentTransactions: Array<DischubTransaction & { tenantName: string }>;
 }

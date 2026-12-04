@@ -9,6 +9,11 @@
   --brand-primary: #0f766e;
   --brand-primary-hover: #115e59;
   --brand-primary-soft: #f0fdfa;
+  --surface-canvas: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-muted: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
@@ -16,10 +21,16 @@
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
 
   h1, h2, h3 {
     text-wrap: balance;
+  }
+
+  [id] {
+    scroll-margin-top: 5.5rem;
   }
 }
 
@@ -27,10 +38,55 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth panel & modal entrance animations (compositor-only, <=200ms) */
+/* Skip to main content link for keyboard and screen-reader users */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.625rem 1rem;
+  border-radius: 0.75rem;
+  background-color: #0f172a;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: 0 10px 25px -5px rgb(15 23 42 / 0.25);
+  transform: translateY(-200%);
+  transition: transform 150ms var(--ease-out-expo);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+  outline: 2px solid #14b8a6;
+  outline-offset: 2px;
+}
+
+/* Smooth panel, toast & route entrance animations (compositor-only, <=200ms) */
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @keyframes slideUpSheet {
@@ -67,23 +123,33 @@
 }
 
 .animate-fade-in {
-  animation: fadeIn 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeIn 150ms var(--ease-out-expo) both;
+}
+
+.animate-page-in {
+  animation: pageIn 170ms var(--ease-out-expo) both;
+}
+
+.animate-toast-in {
+  animation: toastIn 180ms var(--ease-out-expo) both;
 }
 
 .animate-sheet-up {
-  animation: slideUpSheet 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slideUpSheet 200ms var(--ease-out-expo) both;
 }
 
 .animate-drawer-right {
-  animation: slideInRight 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slideInRight 200ms var(--ease-out-expo) both;
 }
 
 .animate-modal-in {
-  animation: scaleInModal 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: scaleInModal 180ms var(--ease-out-expo) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
+  .animate-page-in,
+  .animate-toast-in,
   .animate-sheet-up,
   .animate-drawer-right,
   .animate-modal-in {

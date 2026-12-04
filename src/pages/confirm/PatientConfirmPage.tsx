@@ -17,9 +17,16 @@ import type {
   Appointment,
   Branch,
 } from '../../packages/core/schemas/remindwell';
-import { formatFullDate, formatLongDate } from '../../packages/core/utils/format';
+import { formatCurrency, formatFullDate, formatLongDate } from '../../packages/core/utils/format';
 import { downloadAppointmentICS } from '../../packages/core/utils/ics';
-import { Button, Dialog, Skeleton, useToast } from '../../packages/ui';
+import {
+  Button,
+  Dialog,
+  DISCHUB_METHODS,
+  PaymentMethodLogo,
+  Skeleton,
+  useToast,
+} from '../../packages/ui';
 
 type OutcomeState = 'idle' | 'confirmed' | 'rescheduled' | 'cancelled';
 
@@ -167,7 +174,7 @@ export function PatientConfirmPage() {
     <div className="space-y-6">
       {/* Header: clinic logo + "Your appointment" */}
       <header className="flex items-center gap-3.5">
-        <div className="h-12 w-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold shrink-0">
+        <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-teal-700 via-teal-900 to-slate-900 text-white flex items-center justify-center text-sm font-bold shrink-0 shadow-xs">
           {clinicInitials}
         </div>
         <div className="min-w-0">
@@ -180,7 +187,11 @@ export function PatientConfirmPage() {
 
       {/* Success State: CONFIRMED */}
       {outcome === 'confirmed' && (
-        <div className="rounded-2xl border border-emerald-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-emerald-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in"
+        >
           <div className="mx-auto h-16 w-16 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
             <CheckCircle2 className="h-9 w-9" />
           </div>
@@ -205,7 +216,11 @@ export function PatientConfirmPage() {
 
       {/* Success State: RESCHEDULED */}
       {outcome === 'rescheduled' && (
-        <div className="rounded-2xl border border-amber-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-amber-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in"
+        >
           <div className="mx-auto h-16 w-16 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
             <CalendarClock className="h-9 w-9" />
           </div>
@@ -229,7 +244,11 @@ export function PatientConfirmPage() {
 
       {/* Success State: CANCELLED */}
       {outcome === 'cancelled' && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in"
+        >
           <div className="mx-auto h-16 w-16 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500">
             <XCircle className="h-9 w-9" />
           </div>
@@ -251,19 +270,19 @@ export function PatientConfirmPage() {
       {/* Default Actionable View */}
       {outcome === 'idle' && (
         <>
-          {/* Appointment card with high-contrast sunlight-readable date/time hero */}
+          {/* Appointment card with high-contrast sunlight-readable dark-teal gradient hero */}
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-            <div className="bg-slate-900 text-white px-5 sm:px-6 py-5 flex items-center justify-between gap-4">
+            <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900 text-white px-5 sm:px-6 py-5 flex items-center justify-between gap-4">
               <div>
-                <p className="text-xs text-slate-300">{formatFullDate(appointment.date)}</p>
+                <p className="text-xs text-teal-200/90">{formatFullDate(appointment.date)}</p>
                 <p className="font-mono text-2xl sm:text-3xl font-bold tracking-tight tabular-nums mt-0.5">
                   {appointment.startTime}
-                  <span className="text-sm font-normal text-slate-400 ml-1.5">
+                  <span className="text-sm font-normal text-slate-300 ml-1.5">
                     – {appointment.endTime}
                   </span>
                 </p>
               </div>
-              <span className="font-mono text-xs text-slate-300 shrink-0">
+              <span className="font-mono text-xs text-teal-200/80 shrink-0">
                 {appointment.refCode}
               </span>
             </div>
@@ -291,6 +310,20 @@ export function PatientConfirmPage() {
                   </dd>
                 </div>
               </dl>
+
+              {appointment.depositPaid && appointment.paymentMethod && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <PaymentMethodLogo method={appointment.paymentMethod} size="sm" />
+                    <span className="text-xs font-semibold text-emerald-950 truncate">
+                      {DISCHUB_METHODS[appointment.paymentMethod].name} deposit paid
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums shrink-0">
+                    {formatCurrency(appointment.depositAmountCents ?? 0)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -336,7 +369,7 @@ export function PatientConfirmPage() {
                       type="button"
                       disabled={submitting}
                       onClick={() => handleSelectAlternative(slot)}
-                      className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left cursor-pointer disabled:opacity-50"
+                      className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                     >
                       <div>
                         <p className="text-sm font-semibold text-slate-900">
@@ -348,7 +381,7 @@ export function PatientConfirmPage() {
                         <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
                           {slot.startTime}
                         </span>
-                        <ArrowRight className="h-4 w-4 text-slate-400" />
+                        <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                       </div>
                     </button>
                   ))}
@@ -362,13 +395,21 @@ export function PatientConfirmPage() {
             <button
               type="button"
               onClick={() => setCancelDialogOpen(true)}
-              className="min-h-[44px] px-4 text-sm font-medium text-slate-500 hover:text-red-700 underline underline-offset-4 transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 rounded-xl text-sm font-medium text-slate-500 hover:text-red-700 underline underline-offset-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
             >
               Cancel appointment
             </button>
             <p className="text-xs text-slate-400 inline-flex items-center justify-center gap-1.5">
               <Phone className="h-3 w-3" aria-hidden="true" />
-              <span>Questions? Call {branch.phone}</span>
+              <span>
+                Questions? Call{' '}
+                <a
+                  href={`tel:${branch.phone.replace(/\s+/g, '')}`}
+                  className="text-slate-600 hover:text-slate-900 underline-offset-2 hover:underline"
+                >
+                  {branch.phone}
+                </a>
+              </span>
             </p>
           </div>
         </>

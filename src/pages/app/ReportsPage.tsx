@@ -144,7 +144,7 @@ export function ReportsPage() {
         <>
           {/* KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-slate-50/90 p-4 shadow-xs">
               <p className="text-xs font-medium text-slate-500">Total bookings</p>
               <p className="text-xl sm:text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
                 {data.summary.totalBookings}
@@ -153,7 +153,7 @@ export function ReportsPage() {
                 +{data.summary.deltaBookingsPct}% vs prior
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-white to-emerald-50/40 p-4 shadow-xs">
               <p className="text-xs font-medium text-slate-500">Confirmation rate</p>
               <p className="text-xl sm:text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
                 {data.summary.confirmationRate}%
@@ -162,7 +162,7 @@ export function ReportsPage() {
                 +{data.summary.deltaConfirmationPts} pts via reminders
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-slate-50/90 p-4 shadow-xs">
               <p className="text-xs font-medium text-slate-500">No-show rate</p>
               <p className="text-xl sm:text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
                 {data.summary.noShowRate}%
@@ -171,12 +171,12 @@ export function ReportsPage() {
                 {data.summary.deltaNoShowPts} pts reduction
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <p className="text-xs font-medium text-slate-500">Est. revenue recovered</p>
-              <p className="text-xl sm:text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
+            <div className="rounded-2xl border border-teal-200/70 bg-gradient-to-br from-teal-900 to-slate-900 text-white p-4 shadow-xs">
+              <p className="text-xs font-medium text-teal-200">Est. revenue recovered</p>
+              <p className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums mt-1.5">
                 {formatCurrency(data.summary.estimatedRevenueRecoveredCents)}
               </p>
-              <p className="text-xs text-slate-500 mt-1">Confirmed & backfilled</p>
+              <p className="text-xs text-teal-300/90 mt-1">Confirmed, Dischub & backfilled</p>
             </div>
           </div>
 
@@ -190,6 +190,12 @@ export function ReportsPage() {
               <div className="h-60 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.weekly} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="bookingsBarGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#0f766e" />
+                        <stop offset="100%" stopColor="#14b8a6" />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis
                       dataKey="week"
@@ -210,7 +216,12 @@ export function ReportsPage() {
                         boxShadow: '0 4px 12px rgba(15,23,42,0.06)',
                       }}
                     />
-                    <Bar dataKey="bookings" name="Bookings" fill="#0f766e" radius={[6, 6, 0, 0]} />
+                    <Bar
+                      dataKey="bookings"
+                      name="Bookings"
+                      fill="url(#bookingsBarGrad)"
+                      radius={[8, 8, 0, 0]}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

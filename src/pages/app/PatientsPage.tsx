@@ -8,10 +8,17 @@ import {
   Phone,
   Mail,
   AlertTriangle,
+  Send,
+  UserPlus,
 } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
-import type { Appointment, Patient } from '../../packages/core/schemas/remindwell';
+import type {
+  Appointment,
+  DischubTransaction,
+  Patient,
+} from '../../packages/core/schemas/remindwell';
 import {
+  formatCurrency,
   formatLongDate,
   formatRelativeTimestamp,
   formatShortDate,
@@ -19,7 +26,9 @@ import {
 } from '../../packages/core/utils/format';
 import {
   Button,
+  DISCHUB_METHODS,
   Drawer,
+  PaymentMethodLogo,
   SelectInput,
   StatusPill,
   TableSkeleton,
@@ -53,6 +62,7 @@ export function PatientsPage() {
   const [error, setError] = useState<string | null>(null);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [transactions, setTransactions] = useState<DischubTransaction[]>([]);
 
   const [search, setSearch] = useState('');
   const [noShowFilter, setNoShowFilter] = useState<NoShowFilter>('all');
@@ -62,6 +72,12 @@ export function PatientsPage() {
   const [noteError, setNoteError] = useState('');
   const [savingNote, setSavingNote] = useState(false);
 
+  // New Patient Drawer
+  const [newPatientOpen, setNewPatientOpen] = useState(false);
+  const [newPatientForm, setNewPatientForm] = useState({ name: '', phone: '', email: '' });
+  const [newPatientError, setNewPatientError] = useState('');
+  const [savingNewPatient, setSavingNewPatient] = useState(false);
+
   const loadPatients = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -69,6 +85,7 @@ export function PatientsPage() {
       const res = await remindwellApi.getPatients();
       setPatients(res.patients);
       setAppointments(res.appointments);
+      setTransactions(res.transactions);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load patients.');
     } finally {
@@ -135,15 +152,58 @@ export function PatientsPage() {
     }
   };
 
+  const patientTransactions = useMemo(() => {
+    if (!selectedPatient) return [];
+    return transactions.filter(
+      (t) =>
+        t.patientName.toLowerCase() === selectedPatient.name.toLowerCase() ||
+        t.patientPhone === selectedPatient.phone
+    );
+  }, [selectedPatient, transactions]);
+
+  const handleCreatePatient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPatientForm.name.trim().length < 2 || newPatientForm.phone.trim().length < 7) {
+      setNewPatientError('Enter the patient full name and phone number.');
+      return;
+    }
+    setSavingNewPatient(true);
+    setNewPatientError('');
+    try {
+      const created = await remindwellApi.createPatient(newPatientForm);
+      setPatients((prev) => [created, ...prev].sort((a, b) => a.name.localeCompare(b.name)));
+      setNewPatientOpen(false);
+      setNewPatientForm({ name: '', phone: '', email: '' });
+      showToast(`Added patient ${created.name}`, 'success');
+    } catch {
+      setNewPatientError('Unable to create patient record.');
+    } finally {
+      setSavingNewPatient(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900">
-          Patients
-        </h1>
-        <p className="text-xs text-slate-500 mt-1 tabular-nums">
-          {filtered.length} of {patients.length} patient records
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900">
+            Patients
+          </h1>
+          <p className="text-xs text-slate-500 mt-1 tabular-nums">
+            {filtered.length} of {patients.length} patient records
+          </p>
+        </div>
+        <Button
+          variant="primary"
+          onClick={() => {
+            setNewPatientError('');
+            setNewPatientOpen(true);
+          }}
+          className="bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 border-0"
+        >
+          <UserPlus className="h-4 w-4" />
+          New patient
+        </Button>
       </div>
 
       {/* Search & No-show filter */}
@@ -272,12 +332,21 @@ export function PatientsPage() {
                     return (
                       <tr
                         key={p.id}
+                        tabIndex={0}
                         onClick={() => {
                           setSelectedPatient(p);
                           setNoteText('');
                           setNoteError('');
                         }}
-                        className="hover:bg-slate-50/90 cursor-pointer transition-colors"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedPatient(p);
+                            setNoteText('');
+                            setNoteError('');
+                          }
+                        }}
+                        className="hover:bg-slate-50/90 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-teal-50/50"
                       >
                         <td className="py-3.5 px-4 font-medium text-slate-900 whitespace-nowrap">
                           <div className="flex items-center gap-2.5">
@@ -335,22 +404,36 @@ export function PatientsPage() {
       >
         {selectedPatient && (
           <div className="space-y-6">
-            {/* Quick contact actions */}
-            <div className="flex items-center gap-2">
-              <a href={`tel:${selectedPatient.phone.replace(/\s+/g, '')}`} className="flex-1">
+            {/* Quick contact & recall actions */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <a href={`tel:${selectedPatient.phone.replace(/\s+/g, '')}`}>
                 <Button size="sm" variant="secondary" fullWidth>
                   <Phone className="h-3.5 w-3.5" />
-                  Call patient
+                  Call
                 </Button>
               </a>
               {selectedPatient.email && (
-                <a href={`mailto:${selectedPatient.email}`} className="flex-1">
+                <a href={`mailto:${selectedPatient.email}`}>
                   <Button size="sm" variant="secondary" fullWidth>
                     <Mail className="h-3.5 w-3.5" />
                     Email
                   </Button>
                 </a>
               )}
+              <Button
+                size="sm"
+                variant="secondary"
+                fullWidth
+                onClick={() =>
+                  showToast(
+                    `WhatsApp recall reminder queued for ${selectedPatient.name}`,
+                    'success'
+                  )
+                }
+              >
+                <Send className="h-3.5 w-3.5" />
+                Send recall
+              </Button>
             </div>
 
             {calcNoShowRate(selectedPatient) >= 20 && (
@@ -358,7 +441,7 @@ export function PatientsPage() {
                 <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
                 <p className="text-xs text-amber-950 leading-relaxed">
                   High no-show history ({calcNoShowRate(selectedPatient)}%). Recommend collecting a
-                  Paynow deposit or placing a 2h confirmation call.
+                  Dischub deposit (EcoCash / InnBucks) or placing a 2h confirmation call.
                 </p>
               </div>
             )}
@@ -443,12 +526,45 @@ export function PatientsPage() {
               )}
             </div>
 
+            {/* Dischub Payments History */}
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-medium text-slate-500">Dischub payment history</h3>
+              {patientTransactions.length === 0 ? (
+                <p className="text-xs text-slate-400">No Dischub transactions recorded yet.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {patientTransactions.map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PaymentMethodLogo method={tx.method} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-slate-900 truncate">
+                            {tx.serviceName}
+                          </p>
+                          <p className="text-[11px] font-mono text-slate-500">
+                            {tx.reference} · {DISCHUB_METHODS[tx.method].name}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums shrink-0">
+                        {formatCurrency(tx.amountCents)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Notes + Add Note */}
             <div className="space-y-3 pt-2 border-t border-slate-200">
               <h3 className="text-xs font-medium text-slate-500">Reception & clinical notes</h3>
 
               <form onSubmit={handleAddNote} className="space-y-2.5">
                 <TextareaInput
+                  aria-label="Add a reception or clinical note"
                   placeholder="Add a reminder preference, deposit note, or clinical instruction..."
                   value={noteText}
                   onChange={(e) => {
@@ -485,6 +601,52 @@ export function PatientsPage() {
             </div>
           </div>
         )}
+      </Drawer>
+
+      {/* New Patient Drawer */}
+      <Drawer
+        open={newPatientOpen}
+        onClose={() => setNewPatientOpen(false)}
+        title="Add new patient"
+        subtitle="Create a patient profile for fast booking and WhatsApp reminders"
+      >
+        <form onSubmit={handleCreatePatient} className="space-y-4">
+          <TextInput
+            label="Full name"
+            required
+            placeholder="e.g. Tatenda Moyo"
+            value={newPatientForm.name}
+            onChange={(e) => setNewPatientForm((f) => ({ ...f, name: e.target.value }))}
+          />
+          <TextInput
+            label="Mobile number (WhatsApp / SMS)"
+            required
+            placeholder="+263 77 000 0000"
+            value={newPatientForm.phone}
+            onChange={(e) => setNewPatientForm((f) => ({ ...f, phone: e.target.value }))}
+          />
+          <TextInput
+            label="Email address (optional)"
+            type="email"
+            placeholder="patient@example.com"
+            value={newPatientForm.email}
+            onChange={(e) => setNewPatientForm((f) => ({ ...f, email: e.target.value }))}
+          />
+          {newPatientError && (
+            <p role="alert" className="text-xs text-red-600 font-medium">
+              {newPatientError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setNewPatientOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={savingNewPatient}>
+              <UserPlus className="h-4 w-4" />
+              Create patient
+            </Button>
+          </div>
+        </form>
       </Drawer>
     </div>
   );

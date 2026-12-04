@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   Copy,
   Check,
@@ -10,13 +11,16 @@ import {
   Send,
   AlertCircle,
   Layers,
+  Plus,
 } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
 import type {
   Appointment,
   AppointmentStatus,
   Branch,
+  DischubPaymentMethod,
   Patient,
+  Provider,
   Service,
   TimeSlot,
 } from '../../packages/core/schemas/remindwell';
@@ -28,13 +32,17 @@ import {
   getTodayISO,
 } from '../../packages/core/utils/format';
 import {
+  ALL_DISCHUB_METHOD_IDS,
   Button,
   DateStrip,
   Dialog,
+  DISCHUB_METHODS,
   Drawer,
+  PaymentMethodLogo,
   SelectInput,
   SlotGrid,
   StatusPill,
+  TextInput,
   Timeline,
   TimelineSkeleton,
   useToast,
@@ -55,6 +63,7 @@ export function TodayPage() {
   const [error, setError] = useState<string | null>(null);
   const [branch, setBranch] = useState<Branch | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [providers, setProviders] = useState<Provider[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
@@ -62,6 +71,20 @@ export function TodayPage() {
 
   const [mobileUnscheduledOpen, setMobileUnscheduledOpen] = useState(false);
   const [selectedApt, setSelectedApt] = useState<Appointment | null>(null);
+
+  // New Appointment drawer
+  const [newAptOpen, setNewAptOpen] = useState(false);
+  const [savingNewApt, setSavingNewApt] = useState(false);
+  const [newAptError, setNewAptError] = useState('');
+  const [newAptForm, setNewAptForm] = useState({
+    patientId: '',
+    serviceId: '',
+    providerId: '',
+    date: todayISO,
+    startTime: '10:00',
+    collectDeposit: false,
+    paymentMethod: 'ecocash' as DischubPaymentMethod,
+  });
 
   // Reschedule drawer
   const [rescheduleApt, setRescheduleApt] = useState<Appointment | null>(null);
@@ -83,6 +106,7 @@ export function TodayPage() {
       const res = await remindwellApi.getTodayDashboard(isoDate);
       setBranch(res.branch);
       setAppointments(res.appointments);
+      setProviders(res.providers);
       setServices(res.services);
       setPatients(res.patients);
     } catch (err) {
@@ -244,6 +268,52 @@ export function TodayPage() {
     }
   };
 
+  const openNewAptDrawer = () => {
+    const firstSvc = services[0];
+    setNewAptForm({
+      patientId: patients[0]?.id ?? '',
+      serviceId: firstSvc?.id ?? '',
+      providerId: firstSvc?.providerIds[0] ?? providers[0]?.id ?? '',
+      date: activeDate,
+      startTime: '11:30',
+      collectDeposit: Boolean(firstSvc?.requireDeposit),
+      paymentMethod: 'ecocash',
+    });
+    setNewAptError('');
+    setNewAptOpen(true);
+  };
+
+  const handleCreateAppointment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAptForm.patientId || !newAptForm.serviceId || !newAptForm.providerId) {
+      setNewAptError('Select a patient, service, and clinician.');
+      return;
+    }
+    setSavingNewApt(true);
+    setNewAptError('');
+    try {
+      const created = await remindwellApi.createAppointment({
+        patientId: newAptForm.patientId,
+        serviceId: newAptForm.serviceId,
+        providerId: newAptForm.providerId,
+        date: newAptForm.date,
+        startTime: newAptForm.startTime,
+        status: 'confirmed',
+        paymentMethod: newAptForm.collectDeposit ? newAptForm.paymentMethod : undefined,
+      });
+      setNewAptOpen(false);
+      showToast(
+        `Scheduled ${created.patientName} at ${created.startTime} (${created.refCode})`,
+        'success'
+      );
+      await loadDay(activeDate);
+    } catch (err) {
+      setNewAptError(err instanceof Error ? err.message : 'Unable to create appointment.');
+    } finally {
+      setSavingNewApt(false);
+    }
+  };
+
   const openBackfill = (slot: Appointment) => {
     setBackfillSource(slot);
     setBackfillPatientId(patients[0]?.id ?? '');
@@ -320,36 +390,48 @@ export function TodayPage() {
           </p>
         </div>
 
-        {/* Controls: Today/Tomorrow segmented switch + Desktop Share / Mobile Unscheduled */}
+        {/* Controls: Today/Tomorrow segmented switch + New Appointment + Mobile Unscheduled */}
         <div className="flex items-center gap-2 flex-wrap">
           <div
             className="inline-flex items-center p-1 bg-slate-200/75 rounded-xl"
             role="group"
             aria-label="Select schedule day"
           >
-            <button
-              type="button"
-              onClick={() => setDayMode('today')}
-              className={`min-h-[38px] px-4 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                dayMode === 'today'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setDayMode('tomorrow')}
-              className={`min-h-[38px] px-4 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                dayMode === 'tomorrow'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tomorrow
-            </button>
+            {(['today', 'tomorrow'] as const).map((mode) => {
+              const active = dayMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setDayMode(mode)}
+                  className={`relative min-h-[38px] px-3.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                    active ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="today-day-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-0 rounded-lg bg-white shadow-xs"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{mode === 'today' ? 'Today' : 'Tomorrow'}</span>
+                </button>
+              );
+            })}
           </div>
+
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={openNewAptDrawer}
+            className="bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 border-0"
+          >
+            <Plus className="h-4 w-4" />
+            New visit
+          </Button>
 
           <Button
             variant="secondary"
@@ -358,7 +440,7 @@ export function TodayPage() {
             className="hidden sm:inline-flex"
           >
             {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
-            {copiedUrl ? 'Link copied' : 'Copy booking link'}
+            {copiedUrl ? 'Link copied' : 'Copy link'}
           </Button>
 
           <Button
@@ -368,7 +450,7 @@ export function TodayPage() {
             onClick={() => setMobileUnscheduledOpen(true)}
           >
             <Layers className="h-4 w-4" />
-            Unscheduled ({unscheduledSlots.length})
+            Open ({unscheduledSlots.length})
           </Button>
         </div>
       </div>
@@ -404,11 +486,11 @@ export function TodayPage() {
       {/* Main split: Timeline + Right Rail Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <section className="lg:col-span-8 xl:col-span-9 min-w-0 space-y-3">
-          {/* Interactive quick filter bar */}
+          {/* Zero-scroll wrapping quick filter grid */}
           {!loading && !error && appointments.length > 0 && (
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div
-                className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5"
+                className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto"
                 role="tablist"
                 aria-label="Filter today's appointments"
               >
@@ -429,9 +511,9 @@ export function TodayPage() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setStatusFilter(item.key)}
-                      className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      className={`min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                         active
-                          ? 'bg-slate-900 text-white'
+                          ? 'bg-gradient-to-r from-slate-900 to-teal-950 text-white shadow-xs'
                           : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
                       }`}
                     >
@@ -577,6 +659,25 @@ export function TodayPage() {
                 </dd>
               </div>
             </dl>
+
+            {selectedApt.depositPaid && selectedApt.paymentMethod && (
+              <div className="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 to-teal-50/50 p-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <PaymentMethodLogo method={selectedApt.paymentMethod} size="sm" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-emerald-950 truncate">
+                      Dischub deposit paid
+                    </p>
+                    <p className="text-[11px] text-emerald-800">
+                      {DISCHUB_METHODS[selectedApt.paymentMethod].name}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums shrink-0">
+                  {formatCurrency(selectedApt.depositAmountCents ?? 0)}
+                </span>
+              </div>
+            )}
 
             <div className="space-y-2.5">
               <p className="text-xs font-medium text-slate-500">Quick status</p>
@@ -735,6 +836,136 @@ export function TodayPage() {
           ))}
         </SelectInput>
       </Dialog>
+
+      {/* New Appointment Drawer */}
+      <Drawer
+        open={newAptOpen}
+        onClose={() => setNewAptOpen(false)}
+        title="Schedule new visit"
+        subtitle="Add a walk-in or phone booking directly to today's schedule"
+      >
+        <form onSubmit={handleCreateAppointment} className="space-y-4">
+          <SelectInput
+            label="Patient"
+            value={newAptForm.patientId}
+            onChange={(e) => setNewAptForm((f) => ({ ...f, patientId: e.target.value }))}
+          >
+            {patients.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.phone})
+              </option>
+            ))}
+          </SelectInput>
+
+          <SelectInput
+            label="Service"
+            value={newAptForm.serviceId}
+            onChange={(e) => {
+              const svc = services.find((s) => s.id === e.target.value);
+              setNewAptForm((f) => ({
+                ...f,
+                serviceId: e.target.value,
+                providerId: svc?.providerIds[0] ?? f.providerId,
+                collectDeposit: Boolean(svc?.requireDeposit),
+              }));
+            }}
+          >
+            {services.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.durationMinutes}m · {formatCurrency(s.priceCents)})
+              </option>
+            ))}
+          </SelectInput>
+
+          <SelectInput
+            label="Clinician"
+            value={newAptForm.providerId}
+            onChange={(e) => setNewAptForm((f) => ({ ...f, providerId: e.target.value }))}
+          >
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} — {p.role}
+              </option>
+            ))}
+          </SelectInput>
+
+          <div className="grid grid-cols-2 gap-3">
+            <TextInput
+              type="date"
+              label="Date"
+              value={newAptForm.date}
+              onChange={(e) => setNewAptForm((f) => ({ ...f, date: e.target.value }))}
+            />
+            <TextInput
+              type="time"
+              label="Start time"
+              value={newAptForm.startTime}
+              onChange={(e) => setNewAptForm((f) => ({ ...f, startTime: e.target.value }))}
+            />
+          </div>
+
+          {services.find((s) => s.id === newAptForm.serviceId)?.requireDeposit && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+              <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                <span>
+                  Record Dischub deposit (
+                  {formatCurrency(
+                    services.find((s) => s.id === newAptForm.serviceId)?.depositAmountCents ?? 0
+                  )}
+                  )
+                </span>
+                <input
+                  type="checkbox"
+                  checked={newAptForm.collectDeposit}
+                  onChange={(e) =>
+                    setNewAptForm((f) => ({ ...f, collectDeposit: e.target.checked }))
+                  }
+                  className="h-4 w-4 accent-teal-700 rounded"
+                />
+              </label>
+
+              {newAptForm.collectDeposit && (
+                <div className="grid grid-cols-2 gap-2">
+                  {ALL_DISCHUB_METHOD_IDS.map((mId) => (
+                    <button
+                      key={mId}
+                      type="button"
+                      aria-pressed={newAptForm.paymentMethod === mId}
+                      onClick={() => setNewAptForm((f) => ({ ...f, paymentMethod: mId }))}
+                      className={`rounded-xl border p-2 flex items-center gap-2 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                        newAptForm.paymentMethod === mId
+                          ? 'border-teal-600 bg-teal-50/70 ring-1 ring-teal-600/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <PaymentMethodLogo method={mId} size="sm" />
+                      <span className="text-[11px] font-semibold text-slate-800 truncate">
+                        {DISCHUB_METHODS[mId].name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {newAptError && (
+            <p role="alert" className="text-xs text-red-600 font-medium">
+              {newAptError}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setNewAptOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={savingNewApt}>
+              <Plus className="h-4 w-4" />
+              Save appointment
+            </Button>
+          </div>
+        </form>
+      </Drawer>
     </div>
   );
 }

@@ -3,9 +3,15 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, CalendarPlus, AlertCircle, ArrowRight } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
 import type { Appointment, Branch } from '../../packages/core/schemas/remindwell';
-import { formatFullDate } from '../../packages/core/utils/format';
+import { formatCurrency, formatFullDate } from '../../packages/core/utils/format';
 import { downloadAppointmentICS } from '../../packages/core/utils/ics';
-import { Button, Skeleton, useToast } from '../../packages/ui';
+import {
+  Button,
+  DISCHUB_METHODS,
+  PaymentMethodLogo,
+  Skeleton,
+  useToast,
+} from '../../packages/ui';
 
 export function BookingDonePage() {
   const { branchSlug = 'avondale-main' } = useParams();
@@ -89,6 +95,25 @@ export function BookingDonePage() {
         </p>
         <p className="font-mono text-xs text-slate-400">Reference {appointment.refCode}</p>
       </div>
+
+      {appointment.depositPaid && appointment.paymentMethod && (
+        <div className="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 to-teal-50/50 p-3.5 flex items-center justify-between gap-3 text-left">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <PaymentMethodLogo method={appointment.paymentMethod} size="sm" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-emerald-950 truncate">
+                Dischub deposit confirmed
+              </p>
+              <p className="text-[11px] text-emerald-800 truncate">
+                Paid via {DISCHUB_METHODS[appointment.paymentMethod].name}
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums shrink-0">
+            {formatCurrency(appointment.depositAmountCents ?? 0)}
+          </span>
+        </div>
+      )}
 
       <div className="pt-1">
         <Button variant="brand" size="lg" fullWidth onClick={handleAddToCalendar}>

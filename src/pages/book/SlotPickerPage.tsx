@@ -32,6 +32,7 @@ export function SlotPickerPage() {
   const [service, setService] = useState<Service | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
+  const [failedAvatars, setFailedAvatars] = useState<Set<string>>(new Set());
 
   const loadSlots = useCallback(async () => {
     setLoading(true);
@@ -145,11 +146,11 @@ export function SlotPickerPage() {
         </div>
       ) : (
         <>
-          {/* Provider chips: "Any" first */}
+          {/* Provider chips: wrapping grid (zero horizontal scroll), "Any" first */}
           <section className="space-y-2.5">
             <h2 className="text-xs font-semibold text-slate-600">Choose a provider</h2>
             <div
-              className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1"
+              className="flex flex-wrap gap-2"
               role="radiogroup"
               aria-label="Provider"
             >
@@ -158,14 +159,14 @@ export function SlotPickerPage() {
                 role="radio"
                 aria-checked={selectedProviderId === 'any'}
                 onClick={() => handleSelectProvider('any')}
-                className={`min-h-[44px] pl-2 pr-3.5 py-1.5 rounded-full border inline-flex items-center gap-2 text-xs font-medium shrink-0 transition-colors active:scale-[0.98] cursor-pointer ${
+                className={`min-h-[44px] pl-2 pr-3.5 py-1.5 rounded-full border inline-flex items-center gap-2 text-xs font-semibold transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                   selectedProviderId === 'any'
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    ? 'bg-gradient-to-r from-slate-900 to-teal-950 text-white border-slate-900 shadow-xs'
                     : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                 }`}
               >
                 <span
-                  className={`h-7 w-7 rounded-full inline-flex items-center justify-center text-[11px] font-semibold ${
+                  className={`h-7 w-7 rounded-full inline-flex items-center justify-center text-[11px] font-bold ${
                     selectedProviderId === 'any'
                       ? 'bg-white/20 text-white'
                       : 'bg-slate-100 text-slate-600'
@@ -178,6 +179,7 @@ export function SlotPickerPage() {
 
               {providers.map((prv) => {
                 const active = selectedProviderId === prv.id;
+                const showImg = Boolean(prv.avatarUrl && !failedAvatars.has(prv.id));
                 return (
                   <button
                     key={prv.id}
@@ -185,19 +187,36 @@ export function SlotPickerPage() {
                     role="radio"
                     aria-checked={active}
                     onClick={() => handleSelectProvider(prv.id)}
-                    className={`min-h-[44px] pl-2 pr-3.5 py-1.5 rounded-full border inline-flex items-center gap-2 text-xs font-medium shrink-0 transition-colors active:scale-[0.98] cursor-pointer ${
+                    className={`min-h-[44px] pl-2 pr-3.5 py-1.5 rounded-full border inline-flex items-center gap-2 text-xs font-semibold transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                       active
-                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        ? 'bg-gradient-to-r from-slate-900 to-teal-950 text-white border-slate-900 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                     }`}
                   >
-                    <span
-                      className={`h-7 w-7 rounded-full inline-flex items-center justify-center text-[11px] font-semibold ${
-                        active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {prv.initials}
-                    </span>
+                    {showImg ? (
+                      <img
+                        src={prv.avatarUrl}
+                        alt={prv.name}
+                        loading="lazy"
+                        decoding="async"
+                        onError={() =>
+                          setFailedAvatars((prev) => {
+                            const next = new Set(prev);
+                            next.add(prv.id);
+                            return next;
+                          })
+                        }
+                        className="h-7 w-7 rounded-full object-cover object-top shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className={`h-7 w-7 rounded-full inline-flex items-center justify-center text-[11px] font-bold ${
+                          active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {prv.initials}
+                      </span>
+                    )}
                     <span className="whitespace-nowrap">{prv.name}</span>
                   </button>
                 );
@@ -236,7 +255,7 @@ export function SlotPickerPage() {
             disabled={!selectedSlot || !service}
             onClick={handleContinue}
           >
-            <span className="truncate">
+            <span className="truncate" aria-live="polite">
               {selectedSlot && service
                 ? `Continue with ${service.name} at ${selectedSlot.startTime}`
                 : 'Select a time slot to continue'}

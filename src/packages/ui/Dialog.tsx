@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
 export interface DialogProps {
@@ -11,10 +11,21 @@ export interface DialogProps {
 }
 
 export function Dialog({ open, onClose, title, description, children, footer }: DialogProps) {
+  const titleId = useId();
+  const descId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    // Move keyboard focus into dialog panel on open
+    requestAnimationFrame(() => {
+      panelRef.current?.focus();
+    });
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -22,6 +33,7 @@ export function Dialog({ open, onClose, title, description, children, footer }: 
     return () => {
       document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus?.();
     };
   }, [open, onClose]);
 
@@ -32,29 +44,38 @@ export function Dialog({ open, onClose, title, description, children, footer }: 
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
     >
       <div
         className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-sheet-up sm:animate-modal-in">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="relative z-10 w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-sheet-up sm:animate-modal-in focus:outline-none"
+      >
         <div className="sm:hidden pt-2.5 flex justify-center" aria-hidden="true">
           <span className="w-10 h-1.5 rounded-full bg-slate-200" />
         </div>
         <div className="flex items-start justify-between gap-4 px-5 pt-4 sm:pt-5 pb-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold text-slate-900">
+              {title}
+            </h2>
             {description && (
-              <p className="text-sm text-slate-600 mt-1 leading-relaxed">{description}</p>
+              <p id={descId} className="text-sm text-slate-600 mt-1 leading-relaxed">
+                {description}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
           >
             <X className="h-4 w-4" />
           </button>
