@@ -1,476 +1,367 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  LineChart,
-  Line,
-  AreaChart,
   Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
 } from 'recharts';
-import { FileDown, AlertCircle } from 'lucide-react';
+import { Printer } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
 import type { ReportsData } from '../../packages/core/schemas/remindwell';
 import { addDays, formatCurrency, getTodayISO } from '../../packages/core/utils/format';
-import { Button, Skeleton, TextInput } from '../../packages/ui';
+import { Button, CardSkeleton, TextInput, useToast } from '../../packages/ui';
+import { useWorkspace } from '../../shells/WorkspaceContext';
+import { usePageMeta } from '../../packages/core/utils/seo';
 
-type PresetKey = 28 | 56 | 84 | 'custom';
+const CHART_TOOLTIP_STYLE = {
+  backgroundColor: '#071412',
+  border: '1px solid #1E4039',
+  borderRadius: '8px',
+  color: '#FAF8F5',
+  fontSize: '12px',
+  fontFamily: 'JetBrains Mono, monospace',
+};
 
-export function ReportsPage() {
-  const todayISO = useMemo(() => getTodayISO(), []);
-  const [activePreset, setActivePreset] = useState<PresetKey>(56);
-  const [startDate, setStartDate] = useState(() => addDays(todayISO, -56));
-  const [endDate, setEndDate] = useState(todayISO);
+export default function ReportsPage() {
+  const { showToast } = useToast();
+  const { branch, dataVersion } = useWorkspace();
 
+  const [startDate, setStartDate] = useState(() => addDays(getTodayISO(), -42));
+  const [endDate, setEndDate] = useState(() => getTodayISO());
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<ReportsData | null>(null);
 
-  const loadReports = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await remindwellApi.getReports(startDate, endDate);
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load reports.');
-    } finally {
-      setLoading(false);
-    }
-  }, [startDate, endDate]);
+  usePageMeta({
+    title: `Reports — ${branch?.name ?? 'Remindwell'}`,
+    description: 'Bookings, confirmation rate, no-show trend, and revenue recovered.',
+    canonicalPath: '/app/reports',
+  });
 
   useEffect(() => {
-    loadReports();
-  }, [loadReports]);
+    let active = true;
+    setLoading(true);
+    remindwellApi
+      .getReports(startDate, endDate)
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch(() => {
+        if (active) showToast('Could not load reports.', 'error');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [startDate, endDate, dataVersion, showToast]);
 
-  const applyPreset = (daysBack: 28 | 56 | 84) => {
-    setActivePreset(daysBack);
-    setStartDate(addDays(todayISO, -daysBack));
-    setEndDate(todayISO);
-  };
+  const weekly = data?.weekly ?? [];
+  const firstWeek = weekly[0];
+  const lastWeek = weekly[weekly.length - 1];
 
-  const handleExportPDF = () => {
-    window.print();
-  };
+  const bookingsInterpretation =
+    firstWeek && lastWeek
+      ? `Bookings moved from ${firstWeek.bookings} in ${firstWeek.week} to ${lastWeek.bookings} in ${lastWeek.week} (${
+          lastWeek.bookings >= firstWeek.bookings ? '+' : ''
+        }${lastWeek.bookings - firstWeek.bookings} visits/week).`
+      : 'Weekly booking volume appears here once visits are logged.';
+
+  const confirmInterpretation =
+    firstWeek && lastWeek
+      ? `Advance confirmations rose to ${lastWeek.confirmationRate}% in ${lastWeek.week}, up ${
+          data?.summary.deltaConfirmationPts ?? 0
+        } points against baseline.`
+      : 'Confirmation trend updates as patients tap their WhatsApp link.';
+
+  const noShowInterpretation =
+    firstWeek && lastWeek
+      ? `No-shows dropped to ${lastWeek.noShowRate}% in ${lastWeek.week}; dental visits with deposits missed zero slots.`
+      : 'No-show rates track missed visits against total booked slots.';
+
+  const revenueInterpretation = data
+    ? `Estimated ${formatCurrency(
+        data.summary.estimatedRevenueRecoveredCents
+      )} recovered across the selected window from confirmed visits and filled cancellations.`
+    : 'Revenue recovery calculates value from prevented no-shows and backfilled slots.';
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900">
+          <p className="font-mono text-[12px] text-[#78938C]">
+            {branch?.name ?? 'Clinic'} · Performance
+          </p>
+          <h1 className="font-display text-[28px] sm:text-[36px] font-semibold leading-tight text-[#FAF8F5] mt-1">
             Reports
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Booking volume, patient confirmations, no-show trends, and recovered revenue
-          </p>
         </div>
-        <Button variant="secondary" onClick={handleExportPDF} className="no-print">
-          <FileDown className="h-4 w-4" />
+
+        <Button
+          variant="secondary"
+          tone="dark"
+          size="sm"
+          onClick={() => window.print()}
+        >
+          <Printer className="w-4 h-4" aria-hidden="true" />
           Export PDF
         </Button>
       </div>
 
-      {/* Date Range Picker */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4 shadow-xs no-print">
-        <div className="grid grid-cols-2 gap-3 flex-1 max-w-md">
-          <TextInput
-            type="date"
-            label="From"
-            value={startDate}
-            onChange={(e) => {
-              setActivePreset('custom');
-              setStartDate(e.target.value);
-            }}
-          />
-          <TextInput
-            type="date"
-            label="To"
-            value={endDate}
-            onChange={(e) => {
-              setActivePreset('custom');
-              setEndDate(e.target.value);
-            }}
-          />
-        </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(
-            [
-              { days: 28, label: 'Last 30 days' },
-              { days: 56, label: 'Last 8 weeks' },
-              { days: 84, label: 'Last 12 weeks' },
-            ] as const
-          ).map((preset) => (
-            <Button
-              key={preset.days}
-              size="sm"
-              variant={activePreset === preset.days ? 'primary' : 'secondary'}
-              onClick={() => applyPreset(preset.days)}
-            >
-              {preset.label}
-            </Button>
-          ))}
-        </div>
+      {/* Date range selector */}
+      <div className="rounded-[12px] border border-[#1E4039] bg-[#0C1E1B]/95 rw-specular-rim p-4 grid sm:grid-cols-2 gap-3 max-w-[460px]">
+        <TextInput
+          label="From"
+          type="date"
+          value={startDate}
+          onChange={(e) => setStartDate(e.target.value)}
+        />
+        <TextInput
+          label="To"
+          type="date"
+          value={endDate}
+          onChange={(e) => setEndDate(e.target.value)}
+        />
       </div>
 
-      {loading ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-24 rounded-2xl" />
-            ))}
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-72 rounded-2xl" />
-            ))}
-          </div>
-        </div>
-      ) : error || !data ? (
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="h-5 w-5 text-red-600 shrink-0" />
-            <p className="text-sm text-red-800">{error ?? 'No report data available.'}</p>
-          </div>
-          <Button size="sm" variant="secondary" onClick={loadReports}>
-            Retry
-          </Button>
-        </div>
+      {loading || !data ? (
+        <CardSkeleton count={4} />
       ) : (
         <>
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-slate-50/90 p-4 shadow-xs">
-              <p className="text-xs font-medium text-slate-500">Total bookings</p>
-              <p className="text-xl sm:text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
+          {/* Architectural hairline KPI grid */}
+          <div className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2420] to-[#0A1A17] rw-specular-rim grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#15302B]">
+            <div className="p-5">
+              <div className="text-[12px] text-[#78938C]">Total bookings</div>
+              <div className="font-mono tabular-nums text-[30px] font-semibold text-[#FAF8F5] mt-1 leading-none">
                 {data.summary.totalBookings}
-              </p>
-              <p className="text-xs text-emerald-700 mt-1 tabular-nums">
+              </div>
+              <div className="font-mono tabular-nums text-[11px] text-[#5EEAD4] mt-2">
                 +{data.summary.deltaBookingsPct}% vs prior
-              </p>
+              </div>
             </div>
-            <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-white to-emerald-50/40 p-4 shadow-xs">
-              <p className="text-xs font-medium text-slate-500">Confirmation rate</p>
-              <p className="text-xl sm:text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
+            <div className="p-5">
+              <div className="text-[12px] text-[#78938C]">Confirmation rate</div>
+              <div className="font-mono tabular-nums text-[30px] font-semibold text-[#A7F3D0] mt-1 leading-none">
                 {data.summary.confirmationRate}%
-              </p>
-              <p className="text-xs text-emerald-700 mt-1 tabular-nums">
-                +{data.summary.deltaConfirmationPts} pts via reminders
-              </p>
+              </div>
+              <div className="font-mono tabular-nums text-[11px] text-[#5EEAD4] mt-2">
+                +{data.summary.deltaConfirmationPts} pts
+              </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-slate-50/90 p-4 shadow-xs">
-              <p className="text-xs font-medium text-slate-500">No-show rate</p>
-              <p className="text-xl sm:text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
+            <div className="p-5">
+              <div className="text-[12px] text-[#78938C]">No-show rate</div>
+              <div className="font-mono tabular-nums text-[30px] font-semibold text-[#FAF8F5] mt-1 leading-none">
                 {data.summary.noShowRate}%
-              </p>
-              <p className="text-xs text-emerald-700 mt-1 tabular-nums">
-                {data.summary.deltaNoShowPts} pts reduction
-              </p>
+              </div>
+              <div className="font-mono tabular-nums text-[11px] text-[#5EEAD4] mt-2">
+                {data.summary.deltaNoShowPts} pts
+              </div>
             </div>
-            <div className="rounded-2xl border border-teal-200/70 bg-gradient-to-br from-teal-900 to-slate-900 text-white p-4 shadow-xs">
-              <p className="text-xs font-medium text-teal-200">Est. revenue recovered</p>
-              <p className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums mt-1.5">
+            <div className="p-5">
+              <div className="text-[12px] text-[#78938C]">Revenue recovered</div>
+              <div className="font-mono tabular-nums text-[30px] font-semibold text-[#A7F3D0] mt-1 leading-none">
                 {formatCurrency(data.summary.estimatedRevenueRecoveredCents)}
-              </p>
-              <p className="text-xs text-teal-300/90 mt-1">Confirmed, Dischub & backfilled</p>
+              </div>
+              <div className="font-mono text-[11px] text-[#78938C] mt-2">
+                Confirmed + backfilled
+              </div>
             </div>
           </div>
 
-          {/* 4 Recharts Panels */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="mb-4">
-                <h2 className="text-sm font-semibold text-slate-900">Bookings per week</h2>
-                <p className="text-xs text-slate-500">Completed and scheduled appointments</p>
-              </div>
-              <div className="h-60 w-full">
+          {/* 4 Studio Charts with gradient fills & hairline caption footers */}
+          <div className="grid lg:grid-cols-2 gap-5">
+            {/* 1. Bookings per week */}
+            <section className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2420] to-[#0A1A17] rw-specular-rim p-5 space-y-4">
+              <h2 className="font-display text-[19px] font-semibold text-[#FAF8F5]">
+                Bookings per week
+              </h2>
+              <div className="h-[215px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.weekly} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <BarChart data={weekly}>
                     <defs>
-                      <linearGradient id="bookingsBarGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#0f766e" />
-                        <stop offset="100%" stopColor="#14b8a6" />
+                      <linearGradient id="rwBarTeal" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#14B8A6" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#0F766E" stopOpacity={0.75} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis
-                      dataKey="week"
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '12px',
-                        boxShadow: '0 4px 12px rgba(15,23,42,0.06)',
-                      }}
-                    />
-                    <Bar
-                      dataKey="bookings"
-                      name="Bookings"
-                      fill="url(#bookingsBarGrad)"
-                      radius={[8, 8, 0, 0]}
-                    />
+                    <CartesianGrid stroke="#15302B" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="week" stroke="#78938C" fontSize={11} />
+                    <YAxis stroke="#78938C" fontSize={11} width={32} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                    <Bar dataKey="bookings" fill="url(#rwBarTeal)" radius={[5, 5, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              <p className="text-[13px] text-[#9DB5AF] pt-3 border-t border-[#15302B] leading-snug">
+                {bookingsInterpretation}
+              </p>
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="mb-4">
-                <h2 className="text-sm font-semibold text-slate-900">Confirmation rate</h2>
-                <p className="text-xs text-slate-500">Percentage of appointments confirmed ahead</p>
-              </div>
-              <div className="h-60 w-full">
+            {/* 2. Confirmation rate */}
+            <section className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2420] to-[#0A1A17] rw-specular-rim p-5 space-y-4">
+              <h2 className="font-display text-[19px] font-semibold text-[#FAF8F5]">
+                Confirmation rate (%)
+              </h2>
+              <div className="h-[215px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={data.weekly}
-                    margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis
-                      dataKey="week"
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      domain={[50, 100]}
-                      tickFormatter={(v) => `${v}%`}
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      formatter={(val) => [`${val ?? 0}%`, 'Confirmation rate']}
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '12px',
-                        boxShadow: '0 4px 12px rgba(15,23,42,0.06)',
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="confirmationRate"
-                      stroke="#16a34a"
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: '#16a34a' }}
-                      activeDot={{ r: 5 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="mb-4">
-                <h2 className="text-sm font-semibold text-slate-900">No-show rate</h2>
-                <p className="text-xs text-slate-500">Weekly missed visits percentage</p>
-              </div>
-              <div className="h-60 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={data.weekly}
-                    margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis
-                      dataKey="week"
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      domain={[0, 20]}
-                      tickFormatter={(v) => `${v}%`}
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      formatter={(val) => [`${val ?? 0}%`, 'No-show rate']}
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '12px',
-                        boxShadow: '0 4px 12px rgba(15,23,42,0.06)',
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="noShowRate"
-                      stroke="#dc2626"
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: '#dc2626' }}
-                      activeDot={{ r: 5 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="mb-4">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Estimated revenue recovered
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Protected visit value from confirmations & backfills (USD)
-                </p>
-              </div>
-              <div className="h-60 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={data.weekly}
-                    margin={{ top: 8, right: 8, left: -8, bottom: 0 }}
-                  >
+                  <AreaChart data={weekly}>
                     <defs>
-                      <linearGradient id="revFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#0f766e" stopOpacity={0.2} />
-                        <stop offset="95%" stopColor="#0f766e" stopOpacity={0} />
+                      <linearGradient id="rwAreaMint" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#5EEAD4" stopOpacity={0.28} />
+                        <stop offset="100%" stopColor="#5EEAD4" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis
-                      dataKey="week"
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tickFormatter={(v) => `$${v}`}
-                      tick={{ fontSize: 11, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      formatter={(val) => [`$${val ?? 0}`, 'Recovered']}
-                      contentStyle={{
-                        borderRadius: '12px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '12px',
-                        boxShadow: '0 4px 12px rgba(15,23,42,0.06)',
-                      }}
-                    />
+                    <CartesianGrid stroke="#15302B" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="week" stroke="#78938C" fontSize={11} />
+                    <YAxis stroke="#78938C" fontSize={11} domain={[60, 100]} width={32} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
                     <Area
                       type="monotone"
-                      dataKey="revenueRecovered"
-                      stroke="#0f766e"
-                      strokeWidth={2.25}
-                      fill="url(#revFill)"
+                      dataKey="confirmationRate"
+                      stroke="#5EEAD4"
+                      strokeWidth={2.2}
+                      fill="url(#rwAreaMint)"
+                      dot={{ r: 3, fill: '#5EEAD4' }}
                     />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
+              <p className="text-[13px] text-[#9DB5AF] pt-3 border-t border-[#15302B] leading-snug">
+                {confirmInterpretation}
+              </p>
+            </section>
+
+            {/* 3. No-show rate */}
+            <section className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2420] to-[#0A1A17] rw-specular-rim p-5 space-y-4">
+              <h2 className="font-display text-[19px] font-semibold text-[#FAF8F5]">
+                No-show rate (%)
+              </h2>
+              <div className="h-[215px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={weekly}>
+                    <defs>
+                      <linearGradient id="rwAreaAmber" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#FCD34D" stopOpacity={0.22} />
+                        <stop offset="100%" stopColor="#FCD34D" stopOpacity={0.0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="#15302B" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="week" stroke="#78938C" fontSize={11} />
+                    <YAxis stroke="#78938C" fontSize={11} width={32} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                    <Area
+                      type="monotone"
+                      dataKey="noShowRate"
+                      stroke="#FCD34D"
+                      strokeWidth={2.2}
+                      fill="url(#rwAreaAmber)"
+                      dot={{ r: 3, fill: '#FCD34D' }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+              <p className="text-[13px] text-[#9DB5AF] pt-3 border-t border-[#15302B] leading-snug">
+                {noShowInterpretation}
+              </p>
+            </section>
+
+            {/* 4. Estimated revenue recovered */}
+            <section className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2420] to-[#0A1A17] rw-specular-rim p-5 space-y-4">
+              <h2 className="font-display text-[19px] font-semibold text-[#FAF8F5]">
+                Estimated revenue recovered ($)
+              </h2>
+              <div className="h-[215px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weekly}>
+                    <defs>
+                      <linearGradient id="rwBarMint" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#A7F3D0" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#34D399" stopOpacity={0.65} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="#15302B" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="week" stroke="#78938C" fontSize={11} />
+                    <YAxis stroke="#78938C" fontSize={11} width={40} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                    <Bar dataKey="revenueRecovered" fill="url(#rwBarMint)" radius={[5, 5, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <p className="text-[13px] text-[#9DB5AF] pt-3 border-t border-[#15302B] leading-snug">
+                {revenueInterpretation}
+              </p>
             </section>
           </div>
 
-          {/* Two Tables */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Top no-show patients */}
-            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-              <div className="px-5 py-4 border-b border-slate-200">
-                <h2 className="text-sm font-semibold text-slate-900">Top no-show patients</h2>
-                <p className="text-xs text-slate-500">
-                  Consider requiring deposits or 2h phone confirmation
-                </p>
-              </div>
-              {data.topNoShowPatients.length === 0 ? (
-                <p className="px-5 py-8 text-center text-xs text-slate-500">
-                  No missed visits recorded in this period.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                        <th className="py-2.5 px-4">Patient</th>
-                        <th className="py-2.5 px-3 text-right">No-shows</th>
-                        <th className="py-2.5 px-3 text-right">Rate</th>
-                        <th className="py-2.5 px-4 text-right">Est. impact</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-sm">
-                      {data.topNoShowPatients.map((row) => (
-                        <tr key={row.patientId}>
-                          <td className="py-3 px-4">
-                            <p className="font-medium text-slate-900">{row.patientName}</p>
-                            <p className="font-mono text-[11px] text-slate-500">{row.phone}</p>
-                          </td>
-                          <td className="py-3 px-3 text-right font-mono text-xs text-red-700 font-semibold tabular-nums">
-                            {row.noShowCount}
-                          </td>
-                          <td className="py-3 px-3 text-right font-mono text-xs text-slate-700 tabular-nums">
-                            {row.noShowRate}%
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono text-xs text-slate-800 tabular-nums">
-                            {formatCurrency(row.estimatedLostCents)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
-            {/* Per-provider confirmation rate with clean inline progress bar */}
-            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-              <div className="px-5 py-4 border-b border-slate-200">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Per-provider confirmation rate
+          {/* Tables */}
+          <div className="grid lg:grid-cols-2 gap-5">
+            <section className="rounded-[12px] border border-[#1A3933] bg-[#0C1E1B] overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#1A3933]">
+                <h2 className="font-display text-[18px] font-semibold text-[#FAF8F5]">
+                  Top no-show patients
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Confirmation and attendance breakdown by clinician
-                </p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full text-left border-collapse text-[13px]">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                      <th className="py-2.5 px-4">Provider</th>
-                      <th className="py-2.5 px-3 text-right">Bookings</th>
-                      <th className="py-2.5 px-3 text-right">Confirmed</th>
-                      <th className="py-2.5 px-4 text-right">Rate</th>
+                    <tr className="border-b border-[#1A3933] font-mono text-[11px] uppercase text-[#78938C]">
+                      <th className="py-2.5 px-4 font-medium">Patient</th>
+                      <th className="py-2.5 px-4 font-medium">Missed</th>
+                      <th className="py-2.5 px-4 font-medium">Rate</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
+                  <tbody className="divide-y divide-[#15302B]">
+                    {data.topNoShowPatients.map((row) => (
+                      <tr key={row.patientId}>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-[#FAF8F5]">{row.patientName}</div>
+                          <div className="font-mono tabular-nums text-[11px] text-[#78938C]">{row.phone}</div>
+                        </td>
+                        <td className="py-3 px-4 font-mono tabular-nums text-[#FCA5A5]">
+                          {row.noShowCount}/{row.totalVisits}
+                        </td>
+                        <td className="py-3 px-4 font-mono tabular-nums text-[#FAF8F5]">
+                          {row.noShowRate}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="rounded-[12px] border border-[#1A3933] bg-[#0C1E1B] overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#1A3933]">
+                <h2 className="font-display text-[18px] font-semibold text-[#FAF8F5]">
+                  Per-provider confirmation rate
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[13px]">
+                  <thead>
+                    <tr className="border-b border-[#1A3933] font-mono text-[11px] uppercase text-[#78938C]">
+                      <th className="py-2.5 px-4 font-medium">Clinician</th>
+                      <th className="py-2.5 px-4 font-medium">Bookings</th>
+                      <th className="py-2.5 px-4 font-medium">Confirmed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#15302B]">
                     {data.providerStats.map((row) => (
                       <tr key={row.providerId}>
                         <td className="py-3 px-4">
-                          <p className="font-medium text-slate-900">{row.providerName}</p>
-                          <p className="text-xs text-slate-500">{row.role}</p>
+                          <div className="font-medium text-[#FAF8F5]">{row.providerName}</div>
+                          <div className="text-[11px] text-[#78938C]">{row.role}</div>
                         </td>
-                        <td className="py-3 px-3 text-right font-mono text-xs text-slate-700 tabular-nums">
+                        <td className="py-3 px-4 font-mono tabular-nums text-[#9DB5AF]">
                           {row.totalBookings}
                         </td>
-                        <td className="py-3 px-3 text-right font-mono text-xs text-slate-700 tabular-nums">
-                          {row.confirmedCount}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex flex-col items-end gap-1 min-w-[68px]">
-                            <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
-                              {row.confirmationRate}%
-                            </span>
-                            <div className="w-16 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-emerald-600"
-                                style={{ width: `${row.confirmationRate}%` }}
-                              />
-                            </div>
-                          </div>
+                        <td className="py-3 px-4 font-mono tabular-nums text-[#A7F3D0]">
+                          {row.confirmationRate}%
                         </td>
                       </tr>
                     ))}

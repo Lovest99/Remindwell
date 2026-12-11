@@ -34,7 +34,7 @@ export const DISCHUB_METHODS: Record<DischubPaymentMethod, PaymentMethodMeta> = 
     category: 'mobile_money',
     placeholder: '077 509 1142',
     inputLabel: 'InnBucks wallet number',
-    brandAccent: '#0057FF',
+    brandAccent: '#0046D5',
   },
   onemoney: {
     id: 'onemoney',
@@ -116,29 +116,24 @@ export function DischubLogo({
   return (
     <span className={`inline-flex items-center gap-2 select-none ${heightCls} ${className}`}>
       <svg viewBox="0 0 28 28" fill="none" className="h-full w-auto shrink-0" aria-hidden="true">
-        <defs>
-          <linearGradient id="dischubGrad" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#0F766E" />
-            <stop offset="55%" stopColor="#0284C7" />
-            <stop offset="100%" stopColor="#4F46E5" />
-          </linearGradient>
-        </defs>
-        <rect width="28" height="28" rx="8" fill="url(#dischubGrad)" />
+        <rect width="28" height="28" rx="6" fill="#0F766E" />
         <path
           d="M8.5 9.5h5.2c3.2 0 5.3 1.9 5.3 4.5s-2.1 4.5-5.3 4.5H8.5V9.5Z"
-          stroke="#FFFFFF"
+          stroke="#FAF8F5"
           strokeWidth="2.1"
-          strokeLinejoin="round"
+          strokeLinejoin="miter"
         />
-        <circle cx="13.2" cy="14" r="1.7" fill="#5EEAD4" />
+        <rect x="11.8" y="12.5" width="3" height="3" fill="#D1FAE5" />
       </svg>
       <span
-        className={`font-bold tracking-tight leading-none ${
+        className={`font-semibold tracking-tight leading-none ${
           compact ? 'text-[14px]' : 'text-[15px]'
-        } ${dark ? 'text-white' : 'text-slate-900'}`}
+        } ${dark ? 'text-[#FAF8F5]' : 'text-[#0B1F1C]'}`}
       >
         Dischub
-        <span className={`font-semibold ${dark ? 'text-teal-300' : 'text-teal-700'}`}>Pay</span>
+        <span className={`font-semibold ${dark ? 'text-[#D1FAE5]' : 'text-[#0F766E]'}`}>
+          Pay
+        </span>
       </span>
     </span>
   );
@@ -153,21 +148,21 @@ export function PaymentMethodLogo({
 }) {
   const boxClass =
     size === 'sm'
-      ? 'h-6 w-12 rounded-md'
+      ? 'h-6 w-12 rounded-[6px]'
       : size === 'lg'
-      ? 'h-10 w-[72px] rounded-xl'
-      : 'h-8 w-14 rounded-lg';
+      ? 'h-10 w-[82px] rounded-[8px]'
+      : 'h-8 w-16 rounded-[8px]';
 
   switch (method) {
     case 'ecocash':
       return (
         <span
-          className={`${boxClass} bg-white border border-slate-200/90 inline-flex items-center justify-center px-1.5 shrink-0 shadow-2xs`}
+          className={`${boxClass} bg-[#FFFFFF] border border-[#E5E0D5] inline-flex items-center justify-center px-1.5 shrink-0`}
           aria-label="EcoCash"
         >
           <svg viewBox="0 0 76 24" className="w-full h-auto" fill="none">
             <circle cx="9" cy="12" r="6.5" fill="#0052A5" />
-            <path d="M6.2 12.2h5.6M9 9.4l2.8 2.8-2.8 2.8" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M6.2 12.2h5.6M9 9.4l2.8 2.8-2.8 2.8" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="butt" strokeLinejoin="miter" />
             <text x="19" y="15.5" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="10.2" fill="#0052A5" letterSpacing="-0.3">
               Eco
             </text>
@@ -181,12 +176,12 @@ export function PaymentMethodLogo({
     case 'innbucks':
       return (
         <span
-          className={`${boxClass} bg-[#0046D5] border border-[#0039B3] inline-flex items-center justify-center px-1.5 shrink-0 shadow-2xs`}
+          className={`${boxClass} bg-[#0046D5] border border-[#0039B3] inline-flex items-center justify-center px-1.5 shrink-0`}
           aria-label="InnBucks"
         >
           <svg viewBox="0 0 78 24" className="w-full h-auto" fill="none">
-            <rect x="3" y="6" width="11" height="12" rx="3" fill="#A3E635" />
-            <path d="M6.5 10.5h4M6.5 13.5h2.5" stroke="#0039B3" strokeWidth="1.6" strokeLinecap="round" />
+            <rect x="3" y="6" width="11" height="12" rx="2" fill="#A3E635" />
+            <path d="M6.5 10.5h4M6.5 13.5h2.5" stroke="#0039B3" strokeWidth="1.6" strokeLinecap="butt" />
             <text x="17.5" y="15.4" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="10" fill="#FFFFFF" letterSpacing="-0.25">
               InnBucks
             </text>
@@ -197,7 +192,7 @@ export function PaymentMethodLogo({
     case 'onemoney':
       return (
         <span
-          className={`${boxClass} bg-[#FFF7ED] border border-[#FDBA74]/80 inline-flex items-center justify-center px-1.5 shrink-0 shadow-2xs`}
+          className={`${boxClass} bg-[#FFF7ED] border border-[#FDBA74] inline-flex items-center justify-center px-1.5 shrink-0`}
           aria-label="OneMoney"
         >
           <svg viewBox="0 0 82 24" className="w-full h-auto" fill="none">
@@ -205,7 +200,7 @@ export function PaymentMethodLogo({
             <text x="7" y="15.5" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="10" fill="#FFFFFF">
               1
             </text>
-            <text x="19" y="15.3" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="9.4" fill="#1E293B" letterSpacing="-0.2">
+            <text x="19" y="15.3" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="9.4" fill="#0B1F1C" letterSpacing="-0.2">
               One
             </text>
             <text x="39.5" y="15.3" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="9.4" fill="#EA580C" letterSpacing="-0.2">
@@ -218,11 +213,11 @@ export function PaymentMethodLogo({
     case 'omari':
       return (
         <span
-          className={`${boxClass} bg-[#009677] border border-[#007D63] inline-flex items-center justify-center px-1.5 shrink-0 shadow-2xs`}
+          className={`${boxClass} bg-[#009677] border border-[#007D63] inline-flex items-center justify-center px-1.5 shrink-0`}
           aria-label="O'mari"
         >
           <svg viewBox="0 0 72 24" className="w-full h-auto" fill="none">
-            <circle cx="11" cy="12" r="5.5" stroke="#A7F3D0" strokeWidth="2.2" />
+            <circle cx="11" cy="12" r="5.5" stroke="#D1FAE5" strokeWidth="2.2" />
             <text x="20.5" y="15.6" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="11" fill="#FFFFFF" letterSpacing="-0.2">
               O&apos;mari
             </text>
@@ -233,14 +228,14 @@ export function PaymentMethodLogo({
     case 'zimswitch':
       return (
         <span
-          className={`${boxClass} bg-white border border-slate-200/90 inline-flex items-center justify-center px-1.5 shrink-0 shadow-2xs`}
+          className={`${boxClass} bg-[#FFFFFF] border border-[#E5E0D5] inline-flex items-center justify-center px-1.5 shrink-0`}
           aria-label="ZimSwitch"
         >
           <svg viewBox="0 0 84 24" className="w-full h-auto" fill="none">
             <path d="M4 8.5h11l-3.5 3.5L15 15.5H4l3.5-3.5L4 8.5Z" fill="#C8102E" />
             <circle cx="15.5" cy="8.5" r="2" fill="#EAB308" />
             <circle cx="15.5" cy="15.5" r="2" fill="#16A34A" />
-            <text x="20.5" y="15.2" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="9.6" fill="#0F172A" letterSpacing="-0.25">
+            <text x="20.5" y="15.2" fontFamily="Plus Jakarta Sans, sans-serif" fontWeight="800" fontSize="9.6" fill="#0B1F1C" letterSpacing="-0.25">
               ZimSwitch
             </text>
           </svg>
@@ -250,7 +245,7 @@ export function PaymentMethodLogo({
     case 'visa':
       return (
         <span
-          className={`${boxClass} bg-white border border-slate-200/90 inline-flex items-center justify-center px-1.5 shrink-0 shadow-2xs`}
+          className={`${boxClass} bg-[#FFFFFF] border border-[#E5E0D5] inline-flex items-center justify-center px-1.5 shrink-0`}
           aria-label="Visa"
         >
           <svg viewBox="0 0 64 22" className="w-full h-auto" fill="none">
@@ -274,7 +269,7 @@ export function PaymentMethodLogo({
     case 'mastercard':
       return (
         <span
-          className={`${boxClass} bg-[#0F172A] border border-slate-800 inline-flex items-center justify-center px-2 shrink-0 shadow-2xs`}
+          className={`${boxClass} bg-[#0B1F1C] border border-[#1F433D] inline-flex items-center justify-center px-2 shrink-0`}
           aria-label="Mastercard"
         >
           <svg viewBox="0 0 46 26" className="h-[72%] w-auto" fill="none">

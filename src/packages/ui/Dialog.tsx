@@ -1,5 +1,8 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Button } from './Button';
+import { RW_MODAL_VARIANTS, RW_OVERLAY_VARIANTS } from './motion';
 
 export interface DialogProps {
   open: boolean;
@@ -7,86 +10,113 @@ export interface DialogProps {
   title: string;
   description?: string;
   children?: React.ReactNode;
-  footer?: React.ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  confirmVariant?: 'primary' | 'danger';
+  onConfirm?: () => void;
+  loading?: boolean;
 }
 
-export function Dialog({ open, onClose, title, description, children, footer }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  confirmLabel,
+  cancelLabel = 'Cancel',
+  confirmVariant = 'primary',
+  onConfirm,
+  loading = false,
+}: DialogProps) {
   const titleId = useId();
   const descId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    // Move keyboard focus into dialog panel on open
-    requestAnimationFrame(() => {
-      panelRef.current?.focus();
-    });
-
+    const prevFocused = document.activeElement as HTMLElement | null;
+    const timer = window.setTimeout(() => panelRef.current?.focus(), 20);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      window.clearTimeout(timer);
       document.removeEventListener('keydown', onKeyDown);
-      previouslyFocused?.focus?.();
+      prevFocused?.focus();
     };
   }, [open, onClose]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={description ? descId : undefined}
-    >
-      <div
-        className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] animate-fade-in"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="relative z-10 w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden animate-sheet-up sm:animate-modal-in focus:outline-none"
-      >
-        <div className="sm:hidden pt-2.5 flex justify-center" aria-hidden="true">
-          <span className="w-10 h-1.5 rounded-full bg-slate-200" />
-        </div>
-        <div className="flex items-start justify-between gap-4 px-5 pt-4 sm:pt-5 pb-3">
-          <div>
-            <h2 id={titleId} className="text-base font-semibold text-slate-900">
-              {title}
-            </h2>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="dialog-backdrop"
+          variants={RW_OVERLAY_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#040D0B]/70 backdrop-blur-[8px]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            ref={panelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={description ? descId : undefined}
+            variants={RW_MODAL_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className="w-full max-w-[440px] rounded-[14px] border border-[#E4DDD0] rw-glass-light text-[#0B1F1C] dark:border-[#244E46] dark:rw-glass-dark dark:text-[#FAF8F5] p-6 focus:outline-none"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h2 id={titleId} className="font-serif text-[20px] font-semibold leading-snug">
+                {title}
+              </h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close dialog"
+                className="rw-press min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-[8px] text-[#5A6C68] hover:bg-[#EFEAE0]/90 dark:text-[#9DB5AF] dark:hover:bg-[#163630] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
             {description && (
-              <p id={descId} className="text-sm text-slate-600 mt-1 leading-relaxed">
+              <p
+                id={descId}
+                className="mt-2 text-[14px] text-[#465B56] dark:text-[#9DB5AF] leading-relaxed"
+              >
                 {description}
               </p>
             )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {children && <div className="px-5 py-3">{children}</div>}
-        {footer && (
-          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-slate-50 border-t border-slate-200">
-            {footer}
-          </div>
-        )}
-      </div>
-    </div>
+
+            {children && <div className="mt-4">{children}</div>}
+
+            {onConfirm && (
+              <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <Button variant="secondary" onClick={onClose} disabled={loading}>
+                  {cancelLabel}
+                </Button>
+                <Button
+                  variant={confirmVariant}
+                  onClick={onConfirm}
+                  loading={loading}
+                >
+                  {confirmLabel ?? 'Confirm'}
+                </Button>
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

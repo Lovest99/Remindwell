@@ -1,46 +1,44 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, CalendarPlus, AlertCircle, ArrowRight } from 'lucide-react';
+import { CalendarPlus } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
 import type { Appointment, Branch } from '../../packages/core/schemas/remindwell';
 import { formatCurrency, formatFullDate } from '../../packages/core/utils/format';
 import { downloadAppointmentICS } from '../../packages/core/utils/ics';
-import {
-  Button,
-  DISCHUB_METHODS,
-  PaymentMethodLogo,
-  Skeleton,
-  useToast,
-} from '../../packages/ui';
+import { Button, buttonClasses, CardSkeleton, FlatCheck } from '../../packages/ui';
+import { BookingShell } from '../../shells/BookingShell';
+import { usePageMeta } from '../../packages/core/utils/seo';
 
-export function BookingDonePage() {
+export default function BookingDonePage() {
   const { branchSlug = 'avondale-main' } = useParams();
   const [searchParams] = useSearchParams();
-  const refCode = searchParams.get('ref') ?? '';
-  const { showToast } = useToast();
+  const ref = searchParams.get('ref') ?? '';
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [appointment, setAppointment] = useState<Appointment | null>(null);
   const [branch, setBranch] = useState<Branch | null>(null);
 
+  usePageMeta({
+    title: 'Booking confirmed — Remindwell',
+    description: 'Your clinic appointment is booked. Add it to your calendar or manage it anytime.',
+    canonicalPath: `/book/${branchSlug}/done`,
+  });
+
   useEffect(() => {
-    if (!refCode) {
-      setError('Missing booking reference.');
+    let active = true;
+    if (!ref) {
       setLoading(false);
       return;
     }
-    let active = true;
     remindwellApi
-      .getBookingByRef(refCode)
+      .getBookingByRef(ref)
       .then((res) => {
         if (!active) return;
         setAppointment(res.appointment);
         setBranch(res.branch);
       })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to find booking.');
+      .catch(() => {
+        // leave null
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -48,95 +46,98 @@ export function BookingDonePage() {
     return () => {
       active = false;
     };
-  }, [refCode]);
-
-  const handleAddToCalendar = () => {
-    if (!appointment || !branch) return;
-    downloadAppointmentICS(appointment, branch);
-    showToast('Calendar invite (.ics) downloaded', 'success');
-  };
-
-  if (loading) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-white p-8 space-y-5">
-        <Skeleton className="h-14 w-14 rounded-full mx-auto" />
-        <Skeleton className="h-7 w-64 mx-auto" />
-        <Skeleton className="h-12 w-full rounded-lg" />
-      </div>
-    );
-  }
-
-  if (error || !appointment || !branch) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center space-y-4">
-        <AlertCircle className="h-8 w-8 text-red-500 mx-auto" />
-        <h1 className="text-lg font-semibold text-slate-900">Booking not found</h1>
-        <p className="text-sm text-slate-500">{error}</p>
-        <Link to={`/book/${branchSlug}`}>
-          <Button variant="brand">Book a new visit</Button>
-        </Link>
-      </div>
-    );
-  }
+  }, [ref]);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 text-center space-y-6 shadow-xs animate-modal-in">
-      <div className="mx-auto h-16 w-16 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-        <CheckCircle2 className="h-9 w-9" aria-hidden="true" />
-      </div>
-
-      <div className="space-y-2">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          You&apos;re booked for {formatFullDate(appointment.date)} at{' '}
-          <span className="font-mono">{appointment.startTime}</span>
-        </h1>
-        <p className="text-sm text-slate-600">
-          {appointment.serviceName} with {appointment.providerName}
-        </p>
-        <p className="font-mono text-xs text-slate-400">Reference {appointment.refCode}</p>
-      </div>
-
-      {appointment.depositPaid && appointment.paymentMethod && (
-        <div className="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 to-teal-50/50 p-3.5 flex items-center justify-between gap-3 text-left">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <PaymentMethodLogo method={appointment.paymentMethod} size="sm" />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-emerald-950 truncate">
-                Dischub deposit confirmed
-              </p>
-              <p className="text-[11px] text-emerald-800 truncate">
-                Paid via {DISCHUB_METHODS[appointment.paymentMethod].name}
-              </p>
-            </div>
-          </div>
-          <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums shrink-0">
-            {formatCurrency(appointment.depositAmountCents ?? 0)}
-          </span>
-        </div>
-      )}
-
-      <div className="pt-1">
-        <Button variant="brand" size="lg" fullWidth onClick={handleAddToCalendar}>
-          <CalendarPlus className="h-5 w-5" />
-          Add to calendar
-        </Button>
-      </div>
-
-      <div className="border-t border-slate-200 pt-5 space-y-2 text-sm text-slate-600">
-        <p>We&apos;ll send you a reminder 24 hours before.</p>
-        <p className="text-xs text-slate-500">
-          Need to change? Open the link we just sent you.
-        </p>
-        <div className="pt-2">
+    <BookingShell branch={branch}>
+      {loading ? (
+        <CardSkeleton count={1} />
+      ) : !appointment || !branch ? (
+        <div className="rounded-[14px] border border-[#E4DDD0] bg-[#FFFFFF] p-7 text-center space-y-4 rw-elev">
+          <h1 className="font-display text-[26px] font-semibold">
+            Booking reference not found.
+          </h1>
           <Link
-            to={`/c/${appointment.confirmToken}`}
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 min-h-[36px]"
+            to={`/book/${branchSlug}`}
+            className={buttonClasses({ variant: 'primary', size: 'md', tone: 'light' })}
           >
-            Open your appointment link
-            <ArrowRight className="h-3.5 w-3.5" />
+            Book a new appointment
           </Link>
         </div>
-      </div>
-    </div>
+      ) : (
+        <div className="rounded-[14px] border border-[#E4DDD0] bg-[#FFFFFF] p-6 sm:p-7 space-y-5 rw-elev">
+          <div className="flex items-start gap-3.5">
+            <span className="w-11 h-11 rounded-[10px] bg-[#D1FAE5] text-[#065F46] inline-flex items-center justify-center shrink-0">
+              <FlatCheck size={22} strokeWidth={2.8} />
+            </span>
+            <div>
+              <p className="font-mono text-[12px] text-[#0F766E] font-semibold">
+                Ref {appointment.refCode}
+              </p>
+              <h1 className="font-display text-[28px] font-semibold leading-tight text-[#0B1F1C]">
+                You’re booked.
+              </h1>
+            </div>
+          </div>
+
+          <dl className="rounded-[10px] border border-[#E4DDD0] bg-[#FAF7F2] p-4 space-y-2.5 text-[14px]">
+            <div className="flex justify-between gap-3">
+              <dt className="text-[#5A6C68]">Date & time</dt>
+              <dd className="font-mono tabular-nums font-semibold text-[#0B1F1C] text-right">
+                {formatFullDate(appointment.date)} · {appointment.startTime}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-[#5A6C68]">Service</dt>
+              <dd className="font-medium text-[#0B1F1C] text-right">
+                {appointment.serviceName}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-[#5A6C68]">Clinician</dt>
+              <dd className="font-medium text-[#0B1F1C] text-right">
+                {appointment.providerName}
+              </dd>
+            </div>
+            {appointment.depositPaid && appointment.depositAmountCents ? (
+              <div className="flex justify-between gap-3">
+                <dt className="text-[#5A6C68]">Deposit paid</dt>
+                <dd className="font-mono tabular-nums font-semibold text-[#0F766E] text-right">
+                  {formatCurrency(appointment.depositAmountCents)}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <Button
+              variant="primary"
+              size="lg"
+              tone="light"
+              fullWidth
+              onClick={() => downloadAppointmentICS(appointment, branch)}
+            >
+              <CalendarPlus className="w-4 h-4" aria-hidden="true" />
+              Add to calendar (.ics)
+            </Button>
+            <Link
+              to={`/c/${appointment.confirmToken}`}
+              className={buttonClasses({
+                variant: 'secondary',
+                size: 'lg',
+                fullWidth: true,
+                tone: 'light',
+              })}
+            >
+              Manage visit
+            </Link>
+          </div>
+
+          <p className="rounded-[8px] border border-[#E4DDD0] bg-[#F2EDE3]/60 px-3.5 py-2.5 text-[13px] text-[#465B56]">
+            We’ll remind you 24 hours before. Reply to that message to change it.
+          </p>
+        </div>
+      )}
+    </BookingShell>
   );
 }

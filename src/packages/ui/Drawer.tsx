@@ -1,5 +1,7 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { RW_OVERLAY_VARIANTS, RW_SPRING } from './motion';
 
 export interface DrawerProps {
   open: boolean;
@@ -8,88 +10,96 @@ export interface DrawerProps {
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  widthClass?: string;
 }
 
-export function Drawer({ open, onClose, title, subtitle, children, footer }: DrawerProps) {
+export function Drawer({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  widthClass = 'md:w-[460px]',
+}: DrawerProps) {
   const titleId = useId();
-  const subtitleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    requestAnimationFrame(() => {
-      panelRef.current?.focus();
-    });
-
+    const prevFocused = document.activeElement as HTMLElement | null;
+    const timer = window.setTimeout(() => panelRef.current?.focus(), 20);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      window.clearTimeout(timer);
       document.removeEventListener('keydown', onKeyDown);
-      previouslyFocused?.focus?.();
+      prevFocused?.focus();
     };
   }, [open, onClose]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end items-end sm:items-stretch"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={subtitle ? subtitleId : undefined}
-    >
-      <div
-        className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] animate-fade-in"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="relative z-10 w-full sm:max-w-lg max-h-[90vh] sm:max-h-full bg-white shadow-2xl border-t sm:border-t-0 sm:border-l border-slate-200 rounded-t-3xl sm:rounded-none flex flex-col overflow-hidden animate-sheet-up sm:animate-drawer-right focus:outline-none"
-      >
-        {/* Mobile drag handle indicator */}
-        <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">
-          <span className="w-10 h-1.5 rounded-full bg-slate-200" />
-        </div>
-
-        <div className="flex items-start justify-between gap-4 px-5 py-3.5 sm:py-4 border-b border-slate-200/90 shrink-0">
-          <div className="min-w-0">
-            <h2 id={titleId} className="text-base font-semibold text-slate-900 truncate">
-              {title}
-            </h2>
-            {subtitle && (
-              <p id={subtitleId} className="text-xs text-slate-500 mt-0.5 truncate">
-                {subtitle}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-            className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="drawer-backdrop"
+          variants={RW_OVERLAY_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="fixed inset-0 z-[55] flex items-end md:items-stretch md:justify-end bg-[#040D0B]/70 backdrop-blur-[8px]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            ref={panelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            initial={{ opacity: 0.7, x: 36, y: 12 }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            exit={{ opacity: 0, x: 32, y: 10 }}
+            transition={RW_SPRING}
+            className={`flex flex-col w-full ${widthClass} max-h-[90vh] md:max-h-none md:h-full rounded-t-[14px] md:rounded-none border-t md:border-t-0 md:border-l border-[#E4DDD0] rw-glass-light text-[#0B1F1C] dark:border-[#244E46] dark:rw-glass-dark dark:text-[#FAF8F5] focus:outline-none`}
           >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#E4DDD0]/80 dark:border-[#1E4039] shrink-0">
+              <div className="min-w-0">
+                <h2
+                  id={titleId}
+                  className="font-serif text-[20px] font-semibold leading-snug truncate"
+                >
+                  {title}
+                </h2>
+                {subtitle && (
+                  <p className="text-[13px] font-mono text-[#5A6C68] dark:text-[#84A39D] mt-0.5 truncate">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close panel"
+                className="rw-press min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-[8px] text-[#5A6C68] hover:bg-[#EFEAE0]/90 dark:text-[#9DB5AF] dark:hover:bg-[#163630] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5 overscroll-contain">{children}</div>
+            <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
 
-        {footer && (
-          <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/90 shrink-0">
-            {footer}
-          </div>
-        )}
-      </div>
-    </div>
+            {footer && (
+              <div className="px-5 py-3.5 border-t border-[#E4DDD0]/80 dark:border-[#1E4039] shrink-0">
+                {footer}
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

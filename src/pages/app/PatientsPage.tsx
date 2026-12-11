@@ -1,34 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Search,
-  Plus,
-  Calendar,
-  AlertCircle,
-  ChevronRight,
-  Phone,
-  Mail,
-  AlertTriangle,
-  Send,
-  UserPlus,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, Search } from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
-import type {
-  Appointment,
-  DischubTransaction,
-  Patient,
-} from '../../packages/core/schemas/remindwell';
+import type { Appointment, Patient } from '../../packages/core/schemas/remindwell';
 import {
-  formatCurrency,
   formatLongDate,
   formatRelativeTimestamp,
   formatShortDate,
-  getTodayISO,
 } from '../../packages/core/utils/format';
 import {
   Button,
-  DISCHUB_METHODS,
   Drawer,
-  PaymentMethodLogo,
+  FlatCheck,
   SelectInput,
   StatusPill,
   TableSkeleton,
@@ -36,616 +19,483 @@ import {
   TextInput,
   useToast,
 } from '../../packages/ui';
+import { useWorkspace } from '../../shells/WorkspaceContext';
+import { usePageMeta } from '../../packages/core/utils/seo';
 
-type NoShowFilter = 'all' | 'zero' | 'has_noshow' | 'high_risk';
-
-function calcNoShowRate(p: Patient): number {
-  const denom = p.totalVisits + p.noShowCount;
-  if (denom === 0) return 0;
-  return Math.round((p.noShowCount / denom) * 100);
-}
-
-function initials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((n) => n[0]?.toUpperCase() ?? '')
-    .join('');
-}
-
-export function PatientsPage() {
+export default function PatientsPage() {
+  const [searchParams] = useSearchParams();
   const { showToast } = useToast();
-  const todayISO = useMemo(() => getTodayISO(), []);
+  const { branch, allUpcomingAppointments, refreshWorkspace, dataVersion } = useWorkspace();
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [transactions, setTransactions] = useState<DischubTransaction[]>([]);
-
-  const [search, setSearch] = useState('');
-  const [noShowFilter, setNoShowFilter] = useState<NoShowFilter>('all');
-  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
-
+  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
+  const [noShowFilter, setNoShowFilter] = useState<string>(
+    () => searchParams.get('filter') ?? 'all'
+  );
+  const [selected, setSelected] = useState<Patient | null>(null);
+  const [patientVisits, setPatientVisits] = useState<Appointment[]>([]);
   const [noteText, setNoteText] = useState('');
-  const [noteError, setNoteError] = useState('');
   const [savingNote, setSavingNote] = useState(false);
 
-  // New Patient Drawer
-  const [newPatientOpen, setNewPatientOpen] = useState(false);
-  const [newPatientForm, setNewPatientForm] = useState({ name: '', phone: '', email: '' });
-  const [newPatientError, setNewPatientError] = useState('');
-  const [savingNewPatient, setSavingNewPatient] = useState(false);
+  const [suggestionHandled, setSuggestionHandled] = useState<
+    Record<string, 'approved' | 'dismissed'>
+  >({});
 
-  const loadPatients = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await remindwellApi.getPatients();
-      setPatients(res.patients);
-      setAppointments(res.appointments);
-      setTransactions(res.transactions);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load patients.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [addOpen, setAddOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [adding, setAdding] = useState(false);
+
+  usePageMeta({
+    title: `Patients — ${branch?.name ?? 'Remindwell'}`,
+    description: 'Patient directory, attendance reliability, notes, and reminder suggestions.',
+    canonicalPath: '/app/patients',
+  });
 
   useEffect(() => {
-    loadPatients();
-  }, [loadPatients]);
+    const q = searchParams.get('q');
+    const f = searchParams.get('filter');
+    if (q !== null) setSearch(q);
+    if (f) setNoShowFilter(f);
+  }, [searchParams]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    remindwellApi
+      .getPatients()
+      .then((res) => {
+        if (active) setPatients(res.patients);
+      })
+      .catch(() => {
+        if (active) showToast('Could not load patients.', 'error');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dataVersion, showToast]);
+
+  const openPatient = async (p: Patient) => {
+    setSelected(p);
+    setNoteText('');
+    const res = await remindwellApi.getAppointments();
+    setPatientVisits(res.appointments.filter((a) => a.patientId === p.id));
+  };
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return patients.filter((p) => {
-      const matchesQuery =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.phone.toLowerCase().includes(q) ||
-        (p.email ?? '').toLowerCase().includes(q);
-      if (!matchesQuery) return false;
-
-      const rate = calcNoShowRate(p);
-      if (noShowFilter === 'zero') return p.noShowCount === 0;
-      if (noShowFilter === 'has_noshow') return p.noShowCount > 0;
-      if (noShowFilter === 'high_risk') return rate >= 20;
-      return true;
-    });
+    return patients
+      .filter((p) => {
+        const rate = p.totalVisits > 0 ? (p.noShowCount / p.totalVisits) * 100 : 0;
+        if (noShowFilter === 'noshow' && p.noShowCount === 0) return false;
+        if (noShowFilter === 'high_risk' && rate < 25) return false;
+        if (search.trim()) {
+          const q = search.trim().toLowerCase();
+          return (
+            p.name.toLowerCase().includes(q) ||
+            p.phone.toLowerCase().includes(q) ||
+            (p.email ?? '').toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => b.noShowCount - a.noShowCount || b.totalVisits - a.totalVisits);
   }, [patients, search, noShowFilter]);
-
-  const patientAppointments = useMemo(() => {
-    if (!selectedPatient) return { upcoming: [], history: [] };
-    const mine = appointments
-      .filter((a) => a.patientId === selectedPatient.id)
-      .sort((a, b) =>
-        a.date === b.date ? b.startTime.localeCompare(a.startTime) : b.date.localeCompare(a.date)
-      );
-
-    const upcoming = mine
-      .filter((a) => a.date >= todayISO && a.status !== 'cancelled' && a.status !== 'no_show')
-      .reverse();
-    const history = mine.filter((a) => !upcoming.includes(a));
-    return { upcoming, history };
-  }, [selectedPatient, appointments, todayISO]);
 
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPatient) return;
-    if (noteText.trim().length < 2) {
-      setNoteError('Please enter at least 2 characters for the note.');
-      return;
-    }
-    setNoteError('');
+    if (!selected || noteText.trim().length < 2) return;
     setSavingNote(true);
     try {
-      const updated = await remindwellApi.addPatientNote(selectedPatient.id, noteText);
-      setSelectedPatient(updated);
+      const updated = await remindwellApi.addPatientNote(selected.id, noteText.trim());
       setPatients((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setSelected(updated);
       setNoteText('');
-      showToast('Patient note saved', 'success');
+      showToast('Note added to patient record.', 'success');
     } catch {
-      showToast('Failed to save note', 'error');
+      showToast('Could not save note.', 'error');
     } finally {
       setSavingNote(false);
     }
   };
 
-  const patientTransactions = useMemo(() => {
-    if (!selectedPatient) return [];
-    return transactions.filter(
-      (t) =>
-        t.patientName.toLowerCase() === selectedPatient.name.toLowerCase() ||
-        t.patientPhone === selectedPatient.phone
-    );
-  }, [selectedPatient, transactions]);
-
   const handleCreatePatient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPatientForm.name.trim().length < 2 || newPatientForm.phone.trim().length < 7) {
-      setNewPatientError('Enter the patient full name and phone number.');
-      return;
-    }
-    setSavingNewPatient(true);
-    setNewPatientError('');
+    if (newName.trim().length < 2 || newPhone.trim().length < 7) return;
+    setAdding(true);
     try {
-      const created = await remindwellApi.createPatient(newPatientForm);
-      setPatients((prev) => [created, ...prev].sort((a, b) => a.name.localeCompare(b.name)));
-      setNewPatientOpen(false);
-      setNewPatientForm({ name: '', phone: '', email: '' });
-      showToast(`Added patient ${created.name}`, 'success');
+      const created = await remindwellApi.createPatient({
+        name: newName.trim(),
+        phone: newPhone.trim(),
+        email: newEmail.trim() || undefined,
+      });
+      setPatients((prev) => [created, ...prev]);
+      await refreshWorkspace();
+      setAddOpen(false);
+      setNewName('');
+      setNewPhone('');
+      setNewEmail('');
+      showToast(`Added ${created.name}.`, 'success');
     } catch {
-      setNewPatientError('Unable to create patient record.');
+      showToast('Could not add patient.', 'error');
     } finally {
-      setSavingNewPatient(false);
+      setAdding(false);
     }
   };
 
+  const upcomingForSelected = selected
+    ? allUpcomingAppointments.find(
+        (a) =>
+          a.patientId === selected.id &&
+          a.status !== 'cancelled' &&
+          a.status !== 'no_show'
+      )
+    : undefined;
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900">
+          <p className="font-mono tabular-nums text-[12px] text-[#78938C]">
+            {filtered.length} patients
+          </p>
+          <h1 className="font-display text-[28px] sm:text-[36px] font-semibold leading-tight text-[#FAF8F5] mt-1">
             Patients
           </h1>
-          <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            {filtered.length} of {patients.length} patient records
-          </p>
         </div>
         <Button
-          variant="primary"
-          onClick={() => {
-            setNewPatientError('');
-            setNewPatientOpen(true);
-          }}
-          className="bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 border-0"
+          variant="secondary"
+          tone="dark"
+          size="sm"
+          onClick={() => setAddOpen(true)}
         >
-          <UserPlus className="h-4 w-4" />
-          New patient
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          Add patient
         </Button>
       </div>
 
-      {/* Search & No-show filter */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 shadow-xs">
-        <div className="sm:col-span-2 relative">
-          <TextInput
-            label="Search patients"
-            placeholder="Name, phone number, or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-          <Search
-            className="h-4 w-4 text-slate-400 absolute left-3 top-[38px] pointer-events-none"
-            aria-hidden="true"
-          />
-        </div>
+      {/* Search & filter */}
+      <div className="rounded-[12px] border border-[#1E4039] bg-[#0C1E1B]/95 rw-specular-rim p-4 grid sm:grid-cols-3 gap-3">
+        <TextInput
+          label="Search patients"
+          placeholder="Name, phone, or email"
+          leftIcon={<Search className="w-4 h-4" aria-hidden="true" />}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          wrapperClassName="sm:col-span-2"
+        />
         <SelectInput
-          label="No-show rate"
+          label="Attendance filter"
           value={noShowFilter}
-          onChange={(e) => setNoShowFilter(e.target.value as NoShowFilter)}
-        >
-          <option value="all">All patients</option>
-          <option value="zero">0% no-shows</option>
-          <option value="has_noshow">Has no-shows (&gt; 0%)</option>
-          <option value="high_risk">High no-show rate (≥ 20%)</option>
-        </SelectInput>
+          onChange={(e) => setNoShowFilter(e.target.value)}
+          options={[
+            { value: 'all', label: 'All patients' },
+            { value: 'noshow', label: 'Any prior no-show' },
+            { value: 'high_risk', label: 'High no-show rate (25%+)' },
+          ]}
+        />
       </div>
 
-      {/* Responsive List / Table */}
       {loading ? (
-        <TableSkeleton rows={7} cols={6} />
-      ) : error ? (
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="h-5 w-5 text-red-600 shrink-0" />
-            <p className="text-sm text-red-800">{error}</p>
-          </div>
-          <Button size="sm" variant="secondary" onClick={loadPatients}>
-            Retry
-          </Button>
-        </div>
+        <TableSkeleton rows={6} />
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center space-y-3">
-          <p className="text-sm font-semibold text-slate-900">No patients found</p>
-          <p className="text-xs text-slate-500">
-            Adjust your search or no-show filter to see matching patients.
+        <div className="rounded-[12px] border border-[#1A3933] bg-[#0C1E1B] p-8 text-center">
+          <p className="font-display text-[20px] text-[#FAF8F5]">No patients found.</p>
+          <p className="text-[14px] text-[#78938C] mt-1">
+            Adjust your search or add a new patient record.
           </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              setSearch('');
-              setNoShowFilter('all');
-            }}
-          >
-            Clear filters
-          </Button>
         </div>
       ) : (
         <>
-          {/* Mobile Touch List */}
-          <div className="md:hidden divide-y divide-slate-200/90 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+          <div className="sm:hidden rounded-[12px] border border-[#1E4039] bg-[#0C1E1B]/95 rw-specular-rim divide-y divide-[#15302B] overflow-hidden">
             {filtered.map((p) => {
-              const rate = calcNoShowRate(p);
+              const rate =
+                p.totalVisits > 0
+                  ? Math.round((p.noShowCount / p.totalVisits) * 100)
+                  : 0;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedPatient(p);
-                    setNoteText('');
-                    setNoteError('');
-                  }}
-                  className="w-full text-left px-4 py-3.5 flex items-center gap-3 hover:bg-slate-50 active:bg-slate-100/70 transition-colors cursor-pointer"
+                  onClick={() => void openPatient(p)}
+                  className="w-full text-left p-4 space-y-1.5 cursor-pointer hover:bg-[#122D28]/80 transition-colors"
                 >
-                  <div className="h-10 w-10 rounded-full bg-slate-100 text-slate-700 font-semibold text-xs flex items-center justify-center shrink-0">
-                    {initials(p.name)}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[16px] font-semibold text-[#FAF8F5]">
+                      {p.name}
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums text-[11px] px-2 py-0.5 rounded-[6px] border ${
+                        p.noShowCount > 0
+                          ? 'bg-[#381417] text-[#FCA5A5] border-[#602126]'
+                          : 'bg-[#0D352D] text-[#A7F3D0] border-[#195346]'
+                      }`}
+                    >
+                      {p.noShowCount} missed ({rate}%)
+                    </span>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 truncate">{p.name}</p>
-                    <p className="font-mono text-xs text-slate-500 truncate mt-0.5 tabular-nums">
-                      {p.phone}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                      <span>{p.totalVisits} visits</span>
-                      <span className="mx-1.5" aria-hidden="true">
-                        ·
-                      </span>
-                      <span
-                        className={
-                          rate >= 20
-                            ? 'text-red-700 font-semibold'
-                            : p.noShowCount > 0
-                            ? 'text-amber-700 font-medium'
-                            : 'text-slate-500'
-                        }
-                      >
-                        {p.noShowCount} no-shows ({rate}%)
-                      </span>
-                    </p>
+                  <div className="font-mono tabular-nums text-[13px] text-[#9DB5AF]">{p.phone}</div>
+                  <div className="text-[12px] text-[#78938C]">
+                    {p.totalVisits} visits · Last:{' '}
+                    {p.lastVisitDate ? formatShortDate(p.lastVisitDate) : 'None yet'}
                   </div>
-                  <ChevronRight className="h-4 w-4 text-slate-300 shrink-0" />
                 </button>
               );
             })}
           </div>
 
-          {/* Desktop Data Table */}
-          <div className="hidden md:block rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-4">Name</th>
-                    <th className="py-3 px-4">Phone</th>
-                    <th className="py-3 px-4">Email</th>
-                    <th className="py-3 px-4">Last visit</th>
-                    <th className="py-3 px-4 text-right">Total visits</th>
-                    <th className="py-3 px-4 text-right">No-shows</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
-                  {filtered.map((p) => {
-                    const rate = calcNoShowRate(p);
-                    return (
-                      <tr
-                        key={p.id}
-                        tabIndex={0}
-                        onClick={() => {
-                          setSelectedPatient(p);
-                          setNoteText('');
-                          setNoteError('');
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setSelectedPatient(p);
-                            setNoteText('');
-                            setNoteError('');
-                          }
-                        }}
-                        className="hover:bg-slate-50/90 cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-teal-50/50"
-                      >
-                        <td className="py-3.5 px-4 font-medium text-slate-900 whitespace-nowrap">
-                          <div className="flex items-center gap-2.5">
-                            <span className="h-7 w-7 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold inline-flex items-center justify-center shrink-0">
-                              {initials(p.name)}
-                            </span>
-                            <span>{p.name}</span>
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-4 font-mono text-xs text-slate-700 whitespace-nowrap tabular-nums">
-                          {p.phone}
-                        </td>
-                        <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
-                          {p.email || '—'}
-                        </td>
-                        <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap tabular-nums">
-                          {p.lastVisitDate ? formatShortDate(p.lastVisitDate) : 'Never'}
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-900 tabular-nums">
-                          {p.totalVisits}
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                          <span
-                            className={
-                              rate >= 20
-                                ? 'text-red-700 font-semibold'
-                                : p.noShowCount > 0
-                                ? 'text-amber-700 font-medium'
-                                : 'text-slate-500'
-                            }
-                          >
-                            {p.noShowCount} ({rate}%)
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+          <div className="hidden sm:block rounded-[12px] border border-[#1E4039] bg-[#0C1E1B]/95 rw-specular-rim overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#1A3933] font-mono text-[11px] uppercase tracking-wider text-[#78938C]">
+                  <th className="py-3 px-4 font-medium">Patient</th>
+                  <th className="py-3 px-4 font-medium">Phone</th>
+                  <th className="py-3 px-4 font-medium">Last visit</th>
+                  <th className="py-3 px-4 font-medium">Total visits</th>
+                  <th className="py-3 px-4 font-medium">No-show rate</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#15302B] text-[14px]">
+                {filtered.map((p) => {
+                  const rate =
+                    p.totalVisits > 0
+                      ? Math.round((p.noShowCount / p.totalVisits) * 100)
+                      : 0;
+                  return (
+                    <tr
+                      key={p.id}
+                      onClick={() => void openPatient(p)}
+                      className="hover:bg-[#102823] transition-colors cursor-pointer"
+                    >
+                      <td className="py-3.5 px-4">
+                        <div className="font-medium text-[#FAF8F5]">{p.name}</div>
+                        {p.email && (
+                          <div className="text-[12px] text-[#78938C]">{p.email}</div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-[13px] text-[#C5DAD5]">
+                        {p.phone}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-[13px] text-[#9DB5AF]">
+                        {p.lastVisitDate ? formatShortDate(p.lastVisitDate) : '—'}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-[13px] text-[#FAF8F5]">
+                        {p.totalVisits}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`font-mono tabular-nums text-[12px] px-2 py-0.5 rounded-[6px] border ${
+                            p.noShowCount > 0
+                              ? 'bg-[#381417] text-[#FCA5A5] border-[#602126]'
+                              : 'bg-[#0D352D] text-[#A7F3D0] border-[#195346]'
+                          }`}
+                        >
+                          {p.noShowCount} ({rate}%)
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </>
       )}
 
       {/* Patient Detail Drawer */}
       <Drawer
-        open={Boolean(selectedPatient)}
-        onClose={() => setSelectedPatient(null)}
-        title={selectedPatient?.name ?? ''}
-        subtitle={
-          selectedPatient
-            ? `${selectedPatient.phone}${selectedPatient.email ? ` · ${selectedPatient.email}` : ''}`
-            : undefined
-        }
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected?.name ?? ''}
+        subtitle={selected ? `${selected.phone}${selected.email ? ` · ${selected.email}` : ''}` : undefined}
       >
-        {selectedPatient && (
-          <div className="space-y-6">
-            {/* Quick contact & recall actions */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <a href={`tel:${selectedPatient.phone.replace(/\s+/g, '')}`}>
-                <Button size="sm" variant="secondary" fullWidth>
-                  <Phone className="h-3.5 w-3.5" />
-                  Call
-                </Button>
-              </a>
-              {selectedPatient.email && (
-                <a href={`mailto:${selectedPatient.email}`}>
-                  <Button size="sm" variant="secondary" fullWidth>
-                    <Mail className="h-3.5 w-3.5" />
-                    Email
-                  </Button>
-                </a>
-              )}
-              <Button
-                size="sm"
-                variant="secondary"
-                fullWidth
-                onClick={() =>
-                  showToast(
-                    `WhatsApp recall reminder queued for ${selectedPatient.name}`,
-                    'success'
-                  )
-                }
-              >
-                <Send className="h-3.5 w-3.5" />
-                Send recall
-              </Button>
-            </div>
-
-            {calcNoShowRate(selectedPatient) >= 20 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 flex items-start gap-2.5">
-                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-                <p className="text-xs text-amber-950 leading-relaxed">
-                  High no-show history ({calcNoShowRate(selectedPatient)}%). Recommend collecting a
-                  Dischub deposit (EcoCash / InnBucks) or placing a 2h confirmation call.
+        {selected && (
+          <div className="space-y-5">
+            {selected.noShowCount > 0 && suggestionHandled[selected.id] !== 'dismissed' && (
+              <div className="rounded-[10px] border border-[#1E4A40] bg-[#0D2722] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#5EEAD4]">
+                    Assistant suggestion
+                  </span>
+                  {suggestionHandled[selected.id] === 'approved' && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A7F3D0]">
+                      <FlatCheck size={11} strokeWidth={3} />
+                      Scheduled
+                    </span>
+                  )}
+                </div>
+                <p className="text-[14px] font-semibold text-[#FAF8F5] leading-snug">
+                  This patient has missed {selected.noShowCount} of{' '}
+                  {Math.max(selected.totalVisits, selected.noShowCount)} visits — send a 2-hour WhatsApp reminder?
                 </p>
+                {suggestionHandled[selected.id] !== 'approved' ? (
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      tone="dark"
+                      variant="mint"
+                      onClick={() => {
+                        const pid = selected.id;
+                        setSuggestionHandled((m) => ({ ...m, [pid]: 'approved' }));
+                        showToast(
+                          `2-hour reminder enabled for ${selected.name}.`,
+                          'success',
+                          {
+                            onUndo: () =>
+                              setSuggestionHandled((m) => {
+                                const c = { ...m };
+                                delete c[pid];
+                                return c;
+                              }),
+                          }
+                        );
+                      }}
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      tone="dark"
+                      variant="ghost"
+                      onClick={() =>
+                        setSuggestionHandled((m) => ({ ...m, [selected.id]: 'dismissed' }))
+                      }
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-[#9DB5AF]">
+                    A 2-hour reminder will send before their next visit.
+                  </p>
+                )}
               </div>
             )}
 
-            {/* Compact numeric summary */}
-            <div className="grid grid-cols-3 gap-3 border-y border-slate-200 py-4">
-              <div>
-                <p className="text-xs text-slate-500">Total visits</p>
-                <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
-                  {selectedPatient.totalVisits}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-slate-500">No-shows</p>
-                <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
-                  {selectedPatient.noShowCount}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-slate-500">No-show rate</p>
-                <p className="text-lg font-bold text-slate-900 font-mono tabular-nums mt-0.5">
-                  {calcNoShowRate(selectedPatient)}%
-                </p>
-              </div>
-            </div>
-
-            {/* Upcoming appointment */}
-            <div className="space-y-2.5">
-              <h3 className="text-xs font-medium text-slate-500">Upcoming appointment</h3>
-              {patientAppointments.upcoming.length === 0 ? (
-                <p className="text-xs text-slate-400">No upcoming appointments scheduled.</p>
-              ) : (
-                <div className="space-y-2">
-                  {patientAppointments.upcoming.map((apt) => (
-                    <div
-                      key={apt.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 truncate">
-                          {apt.serviceName}
-                        </p>
-                        <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                          <Calendar className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            {formatLongDate(apt.date)} ·{' '}
-                            <span className="font-mono">{apt.startTime}</span>
-                          </span>
-                        </p>
-                      </div>
-                      <StatusPill status={apt.status} />
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#78938C] mb-2">
+                Upcoming appointment
+              </p>
+              {upcomingForSelected ? (
+                <div className="rounded-[10px] border border-[#1A3933] bg-[#071412] p-3.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono tabular-nums text-[13px] text-[#FAF8F5]">
+                      {formatLongDate(upcomingForSelected.date)} · {upcomingForSelected.startTime}
                     </div>
-                  ))}
+                    <div className="text-[13px] text-[#9DB5AF] mt-0.5">
+                      {upcomingForSelected.serviceName} · {upcomingForSelected.providerName}
+                    </div>
+                  </div>
+                  <StatusPill status={upcomingForSelected.status} />
                 </div>
+              ) : (
+                <p className="text-[13px] text-[#78938C]">No upcoming appointment booked.</p>
               )}
             </div>
 
-            {/* Visit history */}
-            <div className="space-y-2.5">
-              <h3 className="text-xs font-medium text-slate-500">Visit history</h3>
-              {patientAppointments.history.length === 0 ? (
-                <p className="text-xs text-slate-400">No prior appointments recorded.</p>
-              ) : (
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
-                  {patientAppointments.history.map((apt) => (
-                    <div
-                      key={apt.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-slate-900 truncate">
-                          {apt.serviceName}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {formatShortDate(apt.date)} · {apt.providerName}
-                        </p>
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#78938C] mb-2">
+                Visit history ({patientVisits.length})
+              </p>
+              <div className="space-y-2">
+                {patientVisits.slice(0, 6).map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-[8px] border border-[#1A3933] bg-[#071412] px-3.5 py-2.5 flex items-center justify-between gap-2 text-[13px]"
+                  >
+                    <div>
+                      <div className="font-mono tabular-nums text-[12px] text-[#FAF8F5]">
+                        {formatShortDate(v.date)} · {v.startTime}
                       </div>
-                      <StatusPill status={apt.status} />
+                      <div className="text-[#78938C] text-[12px]">{v.serviceName}</div>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <StatusPill status={v.status} />
+                  </div>
+                ))}
+              </div>
             </div>
 
-            {/* Dischub Payments History */}
-            <div className="space-y-2.5">
-              <h3 className="text-xs font-medium text-slate-500">Dischub payment history</h3>
-              {patientTransactions.length === 0 ? (
-                <p className="text-xs text-slate-400">No Dischub transactions recorded yet.</p>
-              ) : (
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
-                  {patientTransactions.map((tx) => (
-                    <div
-                      key={tx.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <PaymentMethodLogo method={tx.method} size="sm" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-slate-900 truncate">
-                            {tx.serviceName}
-                          </p>
-                          <p className="text-[11px] font-mono text-slate-500">
-                            {tx.reference} · {DISCHUB_METHODS[tx.method].name}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums shrink-0">
-                        {formatCurrency(tx.amountCents)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Notes + Add Note */}
-            <div className="space-y-3 pt-2 border-t border-slate-200">
-              <h3 className="text-xs font-medium text-slate-500">Reception & clinical notes</h3>
-
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#78938C] mb-2">
+                Desk notes
+              </p>
               <form onSubmit={handleAddNote} className="space-y-2.5">
                 <TextareaInput
-                  aria-label="Add a reception or clinical note"
-                  placeholder="Add a reminder preference, deposit note, or clinical instruction..."
+                  label="Add a desk note"
+                  rows={2}
+                  placeholder="e.g. Prefers morning slots before 10:00"
                   value={noteText}
-                  onChange={(e) => {
-                    setNoteText(e.target.value);
-                    if (noteError) setNoteError('');
-                  }}
-                  error={noteError}
+                  onChange={(e) => setNoteText(e.target.value)}
                 />
-                <div className="flex justify-end">
-                  <Button type="submit" size="sm" variant="primary" loading={savingNote}>
-                    <Plus className="h-3.5 w-3.5" />
-                    Add note
-                  </Button>
-                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  tone="dark"
+                  variant="primary"
+                  loading={savingNote}
+                  disabled={noteText.trim().length < 2}
+                >
+                  Save note
+                </Button>
               </form>
 
-              {selectedPatient.notes.length === 0 ? (
-                <p className="text-xs text-slate-400">No notes yet.</p>
-              ) : (
-                <div className="space-y-2.5 pt-1">
-                  {selectedPatient.notes.map((n) => (
-                    <div
+              {selected.notes.length > 0 && (
+                <ul className="mt-3 space-y-2">
+                  {selected.notes.map((n) => (
+                    <li
                       key={n.id}
-                      className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1"
+                      className="rounded-[8px] border border-[#1A3933] bg-[#071412] p-3 text-[13px]"
                     >
-                      <p className="text-xs text-slate-800 leading-relaxed">{n.content}</p>
-                      <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                      <p className="text-[#FAF8F5]">{n.content}</p>
+                      <p className="font-mono text-[11px] text-[#78938C] mt-1">
                         {n.author} · {formatRelativeTimestamp(n.createdAt)}
                       </p>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
           </div>
         )}
       </Drawer>
 
-      {/* New Patient Drawer */}
+      {/* Add Patient Drawer */}
       <Drawer
-        open={newPatientOpen}
-        onClose={() => setNewPatientOpen(false)}
-        title="Add new patient"
-        subtitle="Create a patient profile for fast booking and WhatsApp reminders"
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Add patient"
+        subtitle="Create a new patient record"
       >
         <form onSubmit={handleCreatePatient} className="space-y-4">
           <TextInput
             label="Full name"
             required
-            placeholder="e.g. Tatenda Moyo"
-            value={newPatientForm.name}
-            onChange={(e) => setNewPatientForm((f) => ({ ...f, name: e.target.value }))}
+            placeholder="e.g. Farai Mupfumi"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
           />
           <TextInput
-            label="Mobile number (WhatsApp / SMS)"
+            label="Mobile number"
             required
-            placeholder="+263 77 000 0000"
-            value={newPatientForm.phone}
-            onChange={(e) => setNewPatientForm((f) => ({ ...f, phone: e.target.value }))}
+            type="tel"
+            placeholder="+263 77 123 4567"
+            value={newPhone}
+            onChange={(e) => setNewPhone(e.target.value)}
           />
           <TextInput
-            label="Email address (optional)"
+            label="Email (optional)"
             type="email"
             placeholder="patient@example.com"
-            value={newPatientForm.email}
-            onChange={(e) => setNewPatientForm((f) => ({ ...f, email: e.target.value }))}
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
           />
-          {newPatientError && (
-            <p role="alert" className="text-xs text-red-600 font-medium">
-              {newPatientError}
-            </p>
-          )}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setNewPatientOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" loading={savingNewPatient}>
-              <UserPlus className="h-4 w-4" />
-              Create patient
-            </Button>
-          </div>
+          <Button type="submit" variant="mint" tone="dark" fullWidth loading={adding}>
+            Save patient
+          </Button>
         </form>
       </Drawer>
     </div>

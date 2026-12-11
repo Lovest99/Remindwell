@@ -1,288 +1,270 @@
 import React, { useRef, useState } from 'react';
-import {
-  Check,
-  CalendarClock,
-  UserX,
-  CheckCheck,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { CalendarClock, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { Appointment, AppointmentStatus } from '../core/schemas/remindwell';
-import { STATUS_ACCENT_BAR, StatusPill } from './StatusPill';
+import { formatCurrency } from '../core/utils/format';
+import { StatusPill } from './StatusPill';
 import { Button } from './Button';
+import { RW_SPRING_SNAPPY } from './motion';
 
 export interface TimelineProps {
   appointments: Appointment[];
-  pendingIds?: Set<string>;
-  onQuickStatus: (appointment: Appointment, status: AppointmentStatus) => void;
+  onSelect: (appointment: Appointment) => void;
+  onStatusChange: (appointment: Appointment, nextStatus: AppointmentStatus) => void;
   onReschedule: (appointment: Appointment) => void;
-  onSelectAppointment?: (appointment: Appointment) => void;
+  busyId?: string | null;
 }
 
-interface TimelineRowProps {
-  appointment: Appointment;
-  isPending: boolean;
-  onQuickStatus: (appointment: Appointment, status: AppointmentStatus) => void;
-  onReschedule: (appointment: Appointment) => void;
-  onSelect?: (appointment: Appointment) => void;
-}
-
-const SWIPE_TRAY_WIDTH = 256;
-
-function getInitials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('');
+function getPrimaryAction(
+  apt: Appointment
+): { label: string; nextStatus: AppointmentStatus } | null {
+  if (apt.status === 'booked' || apt.status === 'rescheduled') {
+    return { label: 'Confirm', nextStatus: 'confirmed' };
+  }
+  if (apt.status === 'confirmed') {
+    return { label: 'Mark attended', nextStatus: 'attended' };
+  }
+  return null;
 }
 
 function TimelineRow({
-  appointment,
-  isPending,
-  onQuickStatus,
-  onReschedule,
+  apt,
   onSelect,
-}: TimelineRowProps) {
-  const [swipeOpen, setSwipeOpen] = useState(false);
-  const [dragOffset, setDragOffset] = useState<number | null>(null);
+  onStatusChange,
+  onReschedule,
+  busy,
+}: {
+  apt: Appointment;
+  onSelect: (appointment: Appointment) => void;
+  onStatusChange: (appointment: Appointment, nextStatus: AppointmentStatus) => void;
+  onReschedule: (appointment: Appointment) => void;
+  busy: boolean;
+}) {
+  const [swiped, setSwiped] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const touchStartX = useRef<number | null>(null);
-  const touchStartY = useRef<number | null>(null);
-  const isHorizontalDrag = useRef<boolean | null>(null);
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartX.current = e.touches[0].clientX;
-    touchStartY.current = e.touches[0].clientY;
-    isHorizontalDrag.current = null;
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (touchStartX.current === null || touchStartY.current === null) return;
-    const dx = e.touches[0].clientX - touchStartX.current;
-    const dy = e.touches[0].clientY - touchStartY.current;
-
-    if (isHorizontalDrag.current === null) {
-      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
-        isHorizontalDrag.current = Math.abs(dx) > Math.abs(dy);
-      }
-      return;
-    }
-
-    if (!isHorizontalDrag.current) return;
-
-    const base = swipeOpen ? -SWIPE_TRAY_WIDTH : 0;
-    const raw = base + dx;
-    const clamped = Math.max(-SWIPE_TRAY_WIDTH - 16, Math.min(12, raw));
-    setDragOffset(clamped);
-  };
-
-  const handleTouchEnd = () => {
-    if (dragOffset !== null) {
-      const shouldOpen = swipeOpen
-        ? dragOffset < -SWIPE_TRAY_WIDTH + 48
-        : dragOffset < -64;
-      setSwipeOpen(shouldOpen);
-    }
-    setDragOffset(null);
-    touchStartX.current = null;
-    touchStartY.current = null;
-    isHorizontalDrag.current = null;
-  };
-
-  const triggerAndClose = (status: AppointmentStatus) => {
-    setSwipeOpen(false);
-    onQuickStatus(appointment, status);
-  };
-
-  const currentTranslateX = dragOffset !== null ? dragOffset : swipeOpen ? -SWIPE_TRAY_WIDTH : 0;
-  const isDragging = dragOffset !== null;
-  const showTray = swipeOpen || (dragOffset !== null && dragOffset < -8);
+  const primary = getPrimaryAction(apt);
 
   return (
-    <div
-      className="relative overflow-hidden bg-white transition-colors hover:bg-slate-50/70"
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-    >
-      {/* Mobile swipe action tray revealed behind row */}
+    <div className="relative overflow-visible transition-colors duration-150 hover:bg-[#122D28]/75">
+      {/* Mobile swipe action tray (hidden from tab order when closed) */}
       <div
-        className={`md:hidden absolute inset-y-0 right-0 flex items-stretch transition-opacity duration-150 ${
-          showTray ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        aria-hidden={!swiped}
+        className={`md:hidden absolute inset-y-0 right-0 flex items-stretch bg-[#071412] border-l border-[#1A3933] transition-opacity duration-150 ${
+          swiped ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
-        style={{ width: `${SWIPE_TRAY_WIDTH}px` }}
-        aria-hidden={!swipeOpen}
       >
         <button
           type="button"
-          tabIndex={swipeOpen ? 0 : -1}
-          onClick={() => triggerAndClose('confirmed')}
-          className="flex-1 bg-emerald-600 active:bg-emerald-700 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
+          tabIndex={swiped ? 0 : -1}
+          disabled={busy}
+          onClick={() => {
+            setSwiped(false);
+            onStatusChange(apt, 'confirmed');
+          }}
+          className="px-3 text-[12px] font-medium text-[#D1FAE5] bg-[#0F766E] min-w-[68px]"
         >
-          <Check className="h-4 w-4" aria-hidden="true" />
           Confirm
         </button>
         <button
           type="button"
-          tabIndex={swipeOpen ? 0 : -1}
+          tabIndex={swiped ? 0 : -1}
+          disabled={busy}
           onClick={() => {
-            setSwipeOpen(false);
-            onReschedule(appointment);
+            setSwiped(false);
+            onReschedule(apt);
           }}
-          className="flex-1 bg-amber-500 active:bg-amber-600 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
+          className="px-3 text-[12px] font-medium text-[#FCD34D] bg-[#33230E] min-w-[68px]"
         >
-          <CalendarClock className="h-4 w-4" aria-hidden="true" />
           Move
         </button>
         <button
           type="button"
-          tabIndex={swipeOpen ? 0 : -1}
-          onClick={() => triggerAndClose('no_show')}
-          className="flex-1 bg-red-600 active:bg-red-700 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
+          tabIndex={swiped ? 0 : -1}
+          disabled={busy}
+          onClick={() => {
+            setSwiped(false);
+            onStatusChange(apt, 'no_show');
+          }}
+          className="px-3 text-[12px] font-medium text-[#FCA5A5] bg-[#381417] min-w-[68px]"
         >
-          <UserX className="h-4 w-4" aria-hidden="true" />
           No-show
         </button>
         <button
           type="button"
-          tabIndex={swipeOpen ? 0 : -1}
-          onClick={() => triggerAndClose('attended')}
-          className="flex-1 bg-emerald-900 active:bg-emerald-950 text-white text-[11px] font-medium flex flex-col items-center justify-center gap-1"
+          tabIndex={swiped ? 0 : -1}
+          disabled={busy}
+          onClick={() => {
+            setSwiped(false);
+            onStatusChange(apt, 'attended');
+          }}
+          className="px-3 text-[12px] font-medium text-[#071412] bg-[#D1FAE5] min-w-[68px]"
         >
-          <CheckCheck className="h-4 w-4" aria-hidden="true" />
           Attended
         </button>
       </div>
 
-      {/* Main row content (slides smoothly on mobile touch drag) */}
+      {/* Foreground row */}
       <div
-        style={
-          currentTranslateX !== 0
-            ? { transform: `translateX(${currentTranslateX}px)` }
-            : undefined
-        }
-        className={`relative bg-white flex items-stretch md:!transform-none ${
-          isDragging ? '' : 'transition-transform duration-200 ease-out'
-        } ${isPending ? 'opacity-65' : ''}`}
+        onTouchStart={(e) => {
+          touchStartX.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (touchStartX.current === null) return;
+          const dx = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
+          touchStartX.current = null;
+          if (dx < -48) setSwiped(true);
+          else if (dx > 36) setSwiped(false);
+        }}
+        style={{
+          transform: swiped ? 'translateX(-272px)' : 'translateX(0)',
+        }}
+        className="relative z-10 bg-transparent transition-transform duration-200 ease-out px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5"
       >
-        {/* Colored status accent line on left per status */}
-        <div
-          className={`w-1 shrink-0 transition-colors ${STATUS_ACCENT_BAR[appointment.status]}`}
-          aria-hidden="true"
-        />
+        <button
+          type="button"
+          onClick={() => {
+            if (swiped) {
+              setSwiped(false);
+              return;
+            }
+            onSelect(apt);
+          }}
+          className="flex-1 min-w-0 flex items-start sm:items-center gap-3.5 text-left cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5EEAD4] rounded-[6px]"
+        >
+          {/* Monospace tabular time column */}
+          <div className="w-[66px] shrink-0 pt-0.5 sm:pt-0">
+            <div className="font-mono tabular-nums text-[15px] font-semibold text-[#FAF8F5] tracking-tight">
+              {apt.startTime}
+            </div>
+            <div className="font-mono tabular-nums text-[11px] text-[#78938C] mt-0.5">
+              {apt.durationMinutes} min
+            </div>
+          </div>
 
-        {/* Mono time column */}
-        <div className="w-[74px] sm:w-[88px] shrink-0 py-4 pl-3 sm:pl-4 pr-2 flex flex-col justify-center border-r border-slate-100">
-          <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums tracking-tight">
-            {appointment.startTime}
-          </span>
-          <span className="font-mono text-[11px] text-slate-400 tabular-nums mt-0.5">
-            {appointment.endTime}
-          </span>
-        </div>
-
-        {/* Appointment body + actions */}
-        <div className="flex-1 min-w-0 px-3.5 sm:px-4 py-3.5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
-          <div className="flex items-start justify-between gap-2 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => (swipeOpen ? setSwipeOpen(false) : onSelect?.(appointment))}
-              className="text-left min-w-0 flex-1 flex items-start gap-3 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-xl"
-            >
-              <div
-                aria-hidden="true"
-                className="hidden sm:flex h-9 w-9 rounded-full bg-slate-100 text-slate-700 font-semibold text-xs items-center justify-center shrink-0 mt-0.5 group-hover:bg-teal-50 group-hover:text-teal-800 transition-colors"
-              >
-                {getInitials(appointment.patientName)}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-semibold text-slate-900 group-hover:text-teal-800 transition-colors truncate">
-                    {appointment.patientName}
+          {/* Appointment detail */}
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[15px] font-semibold text-[#FAF8F5] group-hover:text-[#A7F3D0] transition-colors truncate">
+                {apt.patientName}
+              </span>
+              <StatusPill status={apt.status} />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[#9DB5AF] mt-0.5">
+              <span className="truncate">{apt.serviceName}</span>
+              <span aria-hidden="true" className="text-[#4B6B64]">·</span>
+              <span className="truncate">{apt.providerName}</span>
+              {apt.depositAmountCents && apt.depositAmountCents > 0 ? (
+                <>
+                  <span aria-hidden="true" className="text-[#4B6B64]">·</span>
+                  <span
+                    className={`font-mono tabular-nums text-[12px] ${
+                      apt.depositPaid ? 'text-[#A7F3D0]' : 'text-[#FCD34D]'
+                    }`}
+                  >
+                    {apt.depositPaid
+                      ? `Deposit ${formatCurrency(apt.depositAmountCents)} paid`
+                      : `Deposit ${formatCurrency(apt.depositAmountCents)} due`}
                   </span>
-                  <StatusPill status={appointment.status} />
-                </div>
-                <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 flex-wrap">
-                  <span className="text-slate-700 font-medium">{appointment.serviceName}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="truncate">{appointment.providerName}</span>
-                  {appointment.depositPaid && (
-                    <>
-                      <span className="hidden sm:inline" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="hidden sm:inline text-emerald-700 font-medium">
-                        Deposit paid
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </button>
-
-            {/* Mobile compact swipe-tray button (44px target) */}
-            <button
-              type="button"
-              onClick={() => setSwipeOpen((s) => !s)}
-              aria-expanded={swipeOpen}
-              aria-label={
-                swipeOpen
-                  ? `Close actions for ${appointment.patientName}`
-                  : `Status actions for ${appointment.patientName}`
-              }
-              className={`md:hidden min-h-[44px] min-w-[44px] -mr-1.5 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                swipeOpen
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
-              }`}
-            >
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-            </button>
+                </>
+              ) : null}
+            </div>
           </div>
 
-          {/* Desktop / tablet quick actions */}
-          <div className="hidden md:flex items-center gap-1.5 shrink-0">
+          <ChevronRight
+            className="w-4 h-4 text-[#53736C] group-hover:text-[#FAF8F5] group-hover:translate-x-0.5 transition-all shrink-0 hidden sm:block"
+            aria-hidden="true"
+          />
+        </button>
+
+        {/* Single primary action + discreet secondary menu */}
+        <div className="flex items-center gap-2 sm:pl-2 shrink-0 relative">
+          {primary && (
             <Button
               size="sm"
-              variant={appointment.status === 'confirmed' ? 'primary' : 'secondary'}
-              disabled={isPending || appointment.status === 'confirmed'}
-              onClick={() => onQuickStatus(appointment, 'confirmed')}
-              aria-label={`Confirm ${appointment.patientName}`}
+              tone="dark"
+              variant={primary.nextStatus === 'confirmed' ? 'primary' : 'mint'}
+              disabled={busy}
+              onClick={() => onStatusChange(apt, primary.nextStatus)}
             >
-              <Check className="h-3.5 w-3.5" />
-              Confirm
+              {primary.label}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={isPending}
-              onClick={() => onReschedule(appointment)}
-              aria-label={`Reschedule ${appointment.patientName}`}
-            >
-              <CalendarClock className="h-3.5 w-3.5" />
-              Reschedule
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={isPending || appointment.status === 'no_show'}
-              onClick={() => onQuickStatus(appointment, 'no_show')}
-              className="text-red-700 hover:bg-red-50 hover:text-red-800"
-              aria-label={`Mark ${appointment.patientName} no-show`}
-            >
-              No-show
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={isPending || appointment.status === 'attended'}
-              onClick={() => onQuickStatus(appointment, 'attended')}
-              className="text-emerald-900 hover:bg-emerald-50"
-              aria-label={`Mark ${appointment.patientName} attended`}
-            >
-              Attended
-            </Button>
-          </div>
+          )}
+          <button
+            type="button"
+            aria-label={`More actions for ${apt.patientName}`}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((o) => !o)}
+            className="rw-press min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-[8px] border border-[#1E4039] bg-[#071412]/90 text-[#9DB5AF] hover:text-[#FAF8F5] hover:border-[#2C5B52] cursor-pointer"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+
+          <AnimatePresence>
+            {menuOpen && (
+              <motion.div
+                role="menu"
+                initial={{ opacity: 0, scale: 0.94, y: -4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                transition={RW_SPRING_SNAPPY}
+                onMouseLeave={() => setMenuOpen(false)}
+                className="absolute right-0 top-11 z-30 w-44 rounded-[10px] border border-[#244E46] rw-glass-dark p-1"
+              >
+                {apt.status !== 'confirmed' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onStatusChange(apt, 'confirmed');
+                    }}
+                    className="w-full text-left px-3 py-2 text-[13px] text-[#FAF8F5] hover:bg-[#163630] rounded-[6px] cursor-pointer transition-colors"
+                  >
+                    Confirm
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onReschedule(apt);
+                  }}
+                  className="w-full text-left px-3 py-2 text-[13px] text-[#FAF8F5] hover:bg-[#163630] rounded-[6px] cursor-pointer inline-flex items-center gap-2 transition-colors"
+                >
+                  <CalendarClock className="w-3.5 h-3.5 text-[#9DB5AF]" />
+                  Reschedule
+                </button>
+                {apt.status !== 'attended' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onStatusChange(apt, 'attended');
+                    }}
+                    className="w-full text-left px-3 py-2 text-[13px] text-[#A7F3D0] hover:bg-[#163630] rounded-[6px] cursor-pointer transition-colors"
+                  >
+                    Mark attended
+                  </button>
+                )}
+                {apt.status !== 'no_show' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onStatusChange(apt, 'no_show');
+                    }}
+                    className="w-full text-left px-3 py-2 text-[13px] text-[#FCA5A5] hover:bg-[#381417] rounded-[6px] cursor-pointer transition-colors"
+                  >
+                    Mark no-show
+                  </button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </div>
@@ -291,27 +273,22 @@ function TimelineRow({
 
 export function Timeline({
   appointments,
-  pendingIds,
-  onQuickStatus,
+  onSelect,
+  onStatusChange,
   onReschedule,
-  onSelectAppointment,
+  busyId = null,
 }: TimelineProps) {
   return (
-    <div
-      className="divide-y divide-slate-200/90 border border-slate-200 rounded-2xl bg-white overflow-hidden shadow-xs"
-      role="list"
-      aria-label="Daily appointment timeline"
-    >
+    <div className="rounded-[12px] border border-[#1E4039] bg-[#0C1E1B]/95 rw-specular-rim divide-y divide-[#15302B] overflow-visible">
       {appointments.map((apt) => (
-        <div key={apt.id} role="listitem">
-          <TimelineRow
-            appointment={apt}
-            isPending={Boolean(pendingIds?.has(apt.id))}
-            onQuickStatus={onQuickStatus}
-            onReschedule={onReschedule}
-            onSelect={onSelectAppointment}
-          />
-        </div>
+        <TimelineRow
+          key={apt.id}
+          apt={apt}
+          onSelect={onSelect}
+          onStatusChange={onStatusChange}
+          onReschedule={onReschedule}
+          busy={busyId === apt.id}
+        />
       ))}
     </div>
   );

@@ -1,166 +1,328 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces", "Fraunces Fallback", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", "Plus Jakarta Fallback", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* Metric-matched system fallbacks to keep CLS < 0.05 */
+@font-face {
+  font-family: "Fraunces Fallback";
+  src: local("Georgia");
+  size-adjust: 103%;
+  ascent-override: 94%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Fallback";
+  src: local("Arial"), local("Helvetica Neue");
+  size-adjust: 101%;
+  ascent-override: 96%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
 :root {
-  --brand-primary: #0f766e;
-  --brand-primary-hover: #115e59;
-  --brand-primary-soft: #f0fdfa;
-  --surface-canvas: #f8fafc;
-  --surface-card: #ffffff;
-  --surface-muted: #f1f5f9;
-  --border-subtle: #e2e8f0;
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Palette — Editorial Light (Patient Portal & Cream Marketing) */
+  --rw-bg: #FAF7F2;
+  --rw-surface: #FFFFFF;
+  --rw-surface-muted: #F2EDE3;
+  --rw-border: #E4DDD0;
+  --rw-border-strong: #CFC6B6;
+  --rw-ink: #0B1F1C;
+  --rw-ink-muted: #465B56;
+  --rw-ink-subtle: #647772;
+
+  /* Architectural Dark Workspace Palette */
+  --rw-dark-bg: #071412;
+  --rw-dark-surface: #0C1E1B;
+  --rw-dark-surface-2: #122B27;
+  --rw-dark-border: #1A3933;
+  --rw-dark-border-strong: #275149;
+  --rw-dark-text: #FAF8F5;
+  --rw-dark-muted: #9DB5AF;
+  --rw-dark-subtle: #78938C;
+
+  /* Primary Teal + Mint Accent */
+  --rw-teal: #0F766E;
+  --rw-teal-hover: #115E59;
+  --rw-teal-on-dark: #5EEAD4;
+  --rw-mint: #D1FAE5;
+  --rw-mint-ink: #065F46;
+  --rw-amber: #B45309;
+  --rw-amber-soft: #FEF3C7;
+  --rw-amber-dark: #2C2111;
+  --rw-red: #B91C1C;
+  --rw-red-soft: #FEE2E2;
+  --rw-red-dark: #2F1515;
+
+  /* Crisp modern geometry */
+  --rw-radius-card: 12px;
+  --rw-radius-input: 8px;
+  --rw-radius-tag: 6px;
+
+  /* Architectural subtle elevations */
+  --rw-elevation: 0 1px 2px rgba(11, 31, 28, 0.04), 0 8px 24px -8px rgba(11, 31, 28, 0.06);
+  --rw-elevation-dark: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -12px rgba(0, 0, 0, 0.45);
+
+  /* Brand primary override hook per clinic */
+  --brand-primary: #0F766E;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    background-color: var(--rw-bg);
+    color: var(--rw-ink);
     -webkit-tap-highlight-color: transparent;
-    scroll-behavior: smooth;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  h1, h2, h3 {
+  h1, h2, h3, h4 {
     text-wrap: balance;
   }
 
   [id] {
-    scroll-margin-top: 5.5rem;
+    scroll-margin-top: 5rem;
   }
+}
+
+.font-display {
+  font-family: var(--font-serif);
+  font-variation-settings: "opsz" 48, "SOFT" 20;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Skip to main content link for keyboard and screen-reader users */
+/* Tactile warm paper grain — subtle 2.5% opacity */
+.paper-grain {
+  background-color: var(--rw-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.025'/%3E%3C/svg%3E");
+}
+
+/* Atmospheric dark studio gradient wash — crisp emerald depth, zero neon */
+.studio-dark-wash {
+  background-color: #071412;
+  background-image:
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(15, 118, 110, 0.14), transparent 72%),
+    radial-gradient(ellipse 50% 35% at 90% 10%, rgba(94, 234, 212, 0.05), transparent 65%);
+}
+
+/* Subtle elevation tokens */
+.rw-elev {
+  box-shadow: var(--rw-elevation);
+}
+
+.rw-elev-dark {
+  box-shadow: var(--rw-elevation-dark);
+}
+
+/* ============================================================
+   GLOSSY ARCHITECTURAL GLASS & SPECULAR SHEEN TOKENS
+   ============================================================ */
+
+.rw-glass-dark {
+  background: linear-gradient(
+    158deg,
+    rgba(16, 40, 35, 0.86) 0%,
+    rgba(10, 26, 23, 0.92) 55%,
+    rgba(7, 20, 18, 0.95) 100%
+  );
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 16px 38px -14px rgba(0, 0, 0, 0.58);
+}
+
+.rw-glass-light {
+  background: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(250, 247, 242, 0.86) 100%
+  );
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 0 0 1px rgba(11, 31, 28, 0.03),
+    0 12px 32px -12px rgba(11, 31, 28, 0.11);
+}
+
+.rw-specular-rim {
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.14),
+    0 10px 26px -14px rgba(0, 0, 0, 0.5);
+}
+
+.rw-specular-rim-light {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 24px -12px rgba(11, 31, 28, 0.08);
+}
+
+/* Tactile glossy card sheen — pure compositor transform sweep */
+.rw-gloss-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.rw-gloss-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(167, 243, 208, 0.34) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rw-gloss-card::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  left: -75%;
+  width: 55%;
+  height: 140%;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.085) 50%,
+    transparent 80%
+  );
+  transform: translateX(-10%) skewX(-16deg);
+  transition: transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rw-gloss-card:hover::after,
+.rw-gloss-card:focus-within::after {
+  transform: translateX(310%) skewX(-16deg);
+}
+
+.rw-gloss-card-light::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.95) 50%,
+    transparent 100%
+  );
+}
+
+.rw-gloss-card-light::after {
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 80%
+  );
+}
+
+.rw-gloss-btn {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 8px -2px rgba(7, 20, 18, 0.24);
+}
+
+.rw-gloss-btn:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 6px 16px -4px rgba(15, 118, 110, 0.32);
+}
+
+/* Skip to main content link */
 .skip-link {
   position: fixed;
   top: 0.75rem;
   left: 0.75rem;
   z-index: 100;
   padding: 0.625rem 1rem;
-  border-radius: 0.75rem;
-  background-color: #0f172a;
-  color: #ffffff;
+  border-radius: 8px;
+  background-color: #0F766E;
+  color: #FAF8F5;
   font-size: 0.875rem;
   font-weight: 600;
-  box-shadow: 0 10px 25px -5px rgb(15 23 42 / 0.25);
   transform: translateY(-200%);
-  transition: transform 150ms var(--ease-out-expo);
+  transition: transform 150ms ease-out;
 }
 
 .skip-link:focus {
   transform: translateY(0);
-  outline: 2px solid #14b8a6;
+  outline: 2px solid #D1FAE5;
   outline-offset: 2px;
 }
 
-/* Smooth panel, toast & route entrance animations (compositor-only, <=200ms) */
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+/* ============================================================
+   MOTION — THREE COMPOSITOR-SAFE MOVES ONLY
+   ============================================================ */
+
+@keyframes rwFadeReveal {
+  from { opacity: 0.85; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes pageIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+@keyframes rwDrawerRight {
+  from { transform: translateX(24px); }
+  to { transform: translateX(0); }
 }
 
-@keyframes toastIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+@keyframes rwSheetUp {
+  from { transform: translateY(20px); }
+  to { transform: translateY(0); }
 }
 
-@keyframes slideUpSheet {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.rw-reveal {
+  animation: rwFadeReveal 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes slideInRight {
-  from {
-    opacity: 0;
-    transform: translateX(24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
+.rw-drawer-right {
+  animation: rwDrawerRight 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes scaleInModal {
-  from {
-    opacity: 0;
-    transform: scale(0.97) translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
+.rw-sheet-up {
+  animation: rwSheetUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.animate-fade-in {
-  animation: fadeIn 150ms var(--ease-out-expo) both;
+.rw-press {
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, box-shadow 180ms ease-out;
 }
 
-.animate-page-in {
-  animation: pageIn 170ms var(--ease-out-expo) both;
-}
-
-.animate-toast-in {
-  animation: toastIn 180ms var(--ease-out-expo) both;
-}
-
-.animate-sheet-up {
-  animation: slideUpSheet 200ms var(--ease-out-expo) both;
-}
-
-.animate-drawer-right {
-  animation: slideInRight 200ms var(--ease-out-expo) both;
-}
-
-.animate-modal-in {
-  animation: scaleInModal 180ms var(--ease-out-expo) both;
+.rw-press:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-in,
-  .animate-page-in,
-  .animate-toast-in,
-  .animate-sheet-up,
-  .animate-drawer-right,
-  .animate-modal-in {
+  .rw-reveal,
+  .rw-drawer-right,
+  .rw-sheet-up {
     animation: none !important;
   }
-  html {
-    scroll-behavior: auto;
+  .rw-gloss-card::after {
+    transition: none !important;
+    display: none !important;
+  }
+  .rw-press:active:not(:disabled) {
+    transform: none !important;
   }
 }
 
-/* Subtle horizontal scrollbar hiding for date strip and provider chips */
+/* Horizontal scrollbar hiding for date strip only */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -169,17 +331,17 @@
   scrollbar-width: none;
 }
 
-/* Safe area bottom padding helper for iOS/Android mobile web */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Print / Export PDF styling for Reports */
+/* Monochrome print test & PDF report print */
 @media print {
   .no-print {
     display: none !important;
   }
   body {
     background: #ffffff !important;
+    color: #000000 !important;
   }
 }

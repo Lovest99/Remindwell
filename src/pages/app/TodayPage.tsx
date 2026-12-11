@@ -1,29 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Copy, Plus, Send } from 'lucide-react';
 import { motion } from 'motion/react';
-import {
-  Copy,
-  Check,
-  ArrowRight,
-  Clock,
-  UserPlus,
-  CalendarClock,
-  Send,
-  AlertCircle,
-  Layers,
-  Plus,
-} from 'lucide-react';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
-import type {
-  Appointment,
-  AppointmentStatus,
-  Branch,
-  DischubPaymentMethod,
-  Patient,
-  Provider,
-  Service,
-  TimeSlot,
-} from '../../packages/core/schemas/remindwell';
+import type { Appointment, AppointmentStatus } from '../../packages/core/schemas/remindwell';
 import {
   addDays,
   formatCurrency,
@@ -32,590 +12,599 @@ import {
   getTodayISO,
 } from '../../packages/core/utils/format';
 import {
-  ALL_DISCHUB_METHOD_IDS,
   Button,
-  DateStrip,
-  Dialog,
-  DISCHUB_METHODS,
   Drawer,
-  PaymentMethodLogo,
+  FlatCheck,
   SelectInput,
-  SlotGrid,
   StatusPill,
   TextInput,
   Timeline,
   TimelineSkeleton,
   useToast,
 } from '../../packages/ui';
+import { RW_SPRING_SNAPPY } from '../../packages/ui/motion';
+import { useWorkspace } from '../../shells/WorkspaceContext';
+import { usePageMeta } from '../../packages/core/utils/seo';
 
-type TodayFilter = 'all' | 'booked' | 'confirmed' | 'attended' | 'open';
-
-export function TodayPage() {
+export default function TodayPage() {
   const { showToast } = useToast();
-  const todayISO = useMemo(() => getTodayISO(), []);
-  const tomorrowISO = useMemo(() => addDays(todayISO, 1), [todayISO]);
+  const {
+    loading,
+    branch,
+    todayAppointments,
+    tomorrowAppointments,
+    patients,
+    providers,
+    services,
+    roleMode,
+    proposals,
+    approveProposal,
+    dismissProposal,
+    refreshWorkspace,
+  } = useWorkspace();
 
-  const [dayMode, setDayMode] = useState<'today' | 'tomorrow'>('today');
-  const [statusFilter, setStatusFilter] = useState<TodayFilter>('all');
-  const activeDate = dayMode === 'today' ? todayISO : tomorrowISO;
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [branch, setBranch] = useState<Branch | null>(null);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [services, setServices] = useState<Service[]>([]);
-  const [patients, setPatients] = useState<Patient[]>([]);
-  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
-  const [copiedUrl, setCopiedUrl] = useState(false);
-
-  const [mobileUnscheduledOpen, setMobileUnscheduledOpen] = useState(false);
+  const [dayView, setDayView] = useState<'today' | 'tomorrow'>('today');
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedApt, setSelectedApt] = useState<Appointment | null>(null);
-
-  // New Appointment drawer
-  const [newAptOpen, setNewAptOpen] = useState(false);
-  const [savingNewApt, setSavingNewApt] = useState(false);
-  const [newAptError, setNewAptError] = useState('');
-  const [newAptForm, setNewAptForm] = useState({
-    patientId: '',
-    serviceId: '',
-    providerId: '',
-    date: todayISO,
-    startTime: '10:00',
-    collectDeposit: false,
-    paymentMethod: 'ecocash' as DischubPaymentMethod,
-  });
-
-  // Reschedule drawer
   const [rescheduleApt, setRescheduleApt] = useState<Appointment | null>(null);
-  const [rescheduleDate, setRescheduleDate] = useState<string>(todayISO);
-  const [rescheduleSlots, setRescheduleSlots] = useState<TimeSlot[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-  const [chosenSlot, setChosenSlot] = useState<string | null>(null);
-  const [savingReschedule, setSavingReschedule] = useState(false);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleTime, setRescheduleTime] = useState('14:00');
+  const [waitlistSlot, setWaitlistSlot] = useState<Appointment | null>(null);
+  const [newBookingOpen, setNewBookingOpen] = useState(false);
 
-  // Backfill modal
-  const [backfillSource, setBackfillSource] = useState<Appointment | null>(null);
-  const [backfillPatientId, setBackfillPatientId] = useState<string>('');
-  const [savingBackfill, setSavingBackfill] = useState(false);
+  const [nbPatientId, setNbPatientId] = useState('');
+  const [nbServiceId, setNbServiceId] = useState('');
+  const [nbProviderId, setNbProviderId] = useState('');
+  const [nbTime, setNbTime] = useState('10:00');
+  const [nbSaving, setNbSaving] = useState(false);
 
-  const loadDay = useCallback(async (isoDate: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await remindwellApi.getTodayDashboard(isoDate);
-      setBranch(res.branch);
-      setAppointments(res.appointments);
-      setProviders(res.providers);
-      setServices(res.services);
-      setPatients(res.patients);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load daily schedule.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [optimisticStatus, setOptimisticStatus] = useState<Record<string, AppointmentStatus>>({});
 
-  useEffect(() => {
-    setStatusFilter('all');
-    loadDay(activeDate);
-  }, [activeDate, loadDay]);
+  const activeDateISO = dayView === 'today' ? getTodayISO() : addDays(getTodayISO(), 1);
+  const rawAppointments = dayView === 'today' ? todayAppointments : tomorrowAppointments;
 
-  const unscheduledSlots = useMemo(
-    () => appointments.filter((a) => a.status === 'cancelled' || a.status === 'no_show'),
-    [appointments]
+  const appointments = useMemo(
+    () =>
+      rawAppointments
+        .map((a) =>
+          optimisticStatus[a.id] ? { ...a, status: optimisticStatus[a.id] } : a
+        )
+        .sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [rawAppointments, optimisticStatus]
   );
 
-  const counts = useMemo(() => {
-    const active = appointments.filter(
-      (a) => a.status !== 'cancelled' && a.status !== 'no_show'
-    ).length;
-    const confirmed = appointments.filter((a) => a.status === 'confirmed').length;
-    const attended = appointments.filter((a) => a.status === 'attended').length;
-    const booked = appointments.filter(
-      (a) => a.status === 'booked' || a.status === 'rescheduled'
-    ).length;
-    return { active, confirmed, attended, booked, open: unscheduledSlots.length };
-  }, [appointments, unscheduledSlots.length]);
+  usePageMeta({
+    title: `Today — ${branch?.name ?? 'Remindwell'}`,
+    description: 'Daily clinic schedule, unconfirmed queue, and automatic backfill.',
+    canonicalPath: '/app',
+  });
 
-  const visibleAppointments = useMemo(() => {
-    if (statusFilter === 'all') return appointments;
-    if (statusFilter === 'booked') {
-      return appointments.filter((a) => a.status === 'booked' || a.status === 'rescheduled');
-    }
-    if (statusFilter === 'confirmed') {
-      return appointments.filter((a) => a.status === 'confirmed');
-    }
-    if (statusFilter === 'attended') {
-      return appointments.filter((a) => a.status === 'attended');
-    }
-    return unscheduledSlots;
-  }, [appointments, statusFilter, unscheduledSlots]);
+  const activeSchedule = appointments.filter(
+    (a) => a.status !== 'cancelled' && a.status !== 'no_show'
+  );
+  const openSlots = appointments.filter(
+    (a) => a.status === 'cancelled' || a.status === 'no_show'
+  );
+  const unconfirmedCount = activeSchedule.filter((a) => a.status === 'booked').length;
+  const confirmedCount = activeSchedule.filter(
+    (a) => a.status === 'confirmed' || a.status === 'attended'
+  ).length;
+  const bookedPatientIds = new Set(activeSchedule.map((a) => a.patientId));
+  const waitlistCandidates = patients
+    .filter((p) => !bookedPatientIds.has(p.id))
+    .sort((a, b) => a.noShowCount - b.noShowCount || b.totalVisits - a.totalVisits);
 
-  const bookingUrl = `${window.location.origin}/book/${branch?.slug ?? 'avondale-main'}`;
+  const backfillProposal = proposals.find(
+    (p) => p.kind === 'backfill' && p.status === 'proposed'
+  );
+  const reminderProposal = proposals.find(
+    (p) => p.kind === 'reminder' && p.status === 'proposed'
+  );
+  const depositProposal = proposals.find(
+    (p) => p.kind === 'deposit' && p.status === 'proposed'
+  );
 
-  const handleCopyBookingUrl = async () => {
+  const nextUp =
+    activeSchedule.find((a) => a.status === 'confirmed' || a.status === 'booked') ??
+    activeSchedule[0] ??
+    null;
+  const nextUpProvider = nextUp
+    ? providers.find((p) => p.id === nextUp.providerId)
+    : undefined;
+
+  const handleStatusChange = async (apt: Appointment, nextStatus: AppointmentStatus) => {
+    const prevStatus = apt.status;
+    setOptimisticStatus((m) => ({ ...m, [apt.id]: nextStatus }));
+    setBusyId(apt.id);
     try {
-      await navigator.clipboard.writeText(bookingUrl);
-      setCopiedUrl(true);
-      showToast('Booking page link copied', 'success');
-      setTimeout(() => setCopiedUrl(false), 2000);
-    } catch {
-      showToast('Copy failed — use the booking link directly', 'error');
-    }
-  };
-
-  // Optimistic status update with rollback
-  const handleQuickStatus = async (apt: Appointment, nextStatus: AppointmentStatus) => {
-    const previousList = appointments;
-    const previousSelected = selectedApt;
-
-    setAppointments((prev) =>
-      prev.map((item) => (item.id === apt.id ? { ...item, status: nextStatus } : item))
-    );
-    if (selectedApt?.id === apt.id) {
-      setSelectedApt({ ...selectedApt, status: nextStatus });
-    }
-    setPendingIds((prev) => new Set(prev).add(apt.id));
-
-    try {
-      const updated = await remindwellApi.updateAppointmentStatus(apt.id, nextStatus);
-      setAppointments((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-      if (selectedApt?.id === updated.id) {
-        setSelectedApt(updated);
+      await remindwellApi.updateAppointmentStatus(apt.id, nextStatus);
+      await refreshWorkspace();
+      setOptimisticStatus((m) => {
+        const copy = { ...m };
+        delete copy[apt.id];
+        return copy;
+      });
+      if (selectedApt?.id === apt.id) {
+        setSelectedApt((curr) => (curr ? { ...curr, status: nextStatus } : null));
       }
-      showToast(`${apt.patientName} marked as ${nextStatus.replace('_', ' ')}`, 'success');
-    } catch (err) {
-      setAppointments(previousList);
-      setSelectedApt(previousSelected);
-      showToast(
-        err instanceof Error ? err.message : 'Could not update status — reverted.',
-        'error'
-      );
-    } finally {
-      setPendingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(apt.id);
-        return next;
+      showToast(`${apt.patientName} marked ${nextStatus.replace('_', ' ')}.`, 'success', {
+        onUndo: async () => {
+          await remindwellApi.updateAppointmentStatus(apt.id, prevStatus);
+          await refreshWorkspace();
+        },
       });
+    } catch {
+      setOptimisticStatus((m) => {
+        const copy = { ...m };
+        delete copy[apt.id];
+        return copy;
+      });
+      showToast('Status update failed. Reverted.', 'error');
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const openRescheduleDrawer = (apt: Appointment) => {
-    setRescheduleApt(apt);
-    setRescheduleDate(apt.date);
-    setChosenSlot(null);
+  const handleRescheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleApt) return;
+    const prevDate = rescheduleApt.date;
+    const prevTime = rescheduleApt.startTime;
+    setBusyId(rescheduleApt.id);
+    try {
+      await remindwellApi.rescheduleAppointment(
+        rescheduleApt.id,
+        rescheduleDate,
+        rescheduleTime
+      );
+      await refreshWorkspace();
+      const targetId = rescheduleApt.id;
+      const targetName = rescheduleApt.patientName;
+      setRescheduleApt(null);
+      showToast(
+        `Moved ${targetName} to ${formatLongDate(rescheduleDate)} at ${rescheduleTime}.`,
+        'success',
+        {
+          onUndo: async () => {
+            await remindwellApi.rescheduleAppointment(targetId, prevDate, prevTime);
+            await refreshWorkspace();
+          },
+        }
+      );
+    } catch {
+      showToast('Could not reschedule appointment.', 'error');
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  useEffect(() => {
-    if (!rescheduleApt) return;
-    const svc = services.find((s) => s.id === rescheduleApt.serviceId);
-    if (!svc) return;
-
-    let active = true;
-    setLoadingSlots(true);
-    remindwellApi
-      .getPublicSlots({
-        branchSlug: branch?.slug ?? 'avondale-main',
-        serviceSlug: svc.slug,
-        providerId: rescheduleApt.providerId,
-        date: rescheduleDate,
-      })
-      .then((res) => {
-        if (!active) return;
-        setRescheduleSlots(res.slots);
-      })
-      .finally(() => {
-        if (active) setLoadingSlots(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [rescheduleApt, rescheduleDate, services, branch?.slug]);
-
-  const handleConfirmReschedule = async () => {
-    if (!rescheduleApt || !chosenSlot) return;
-    setSavingReschedule(true);
+  const handleManualBackfill = async (sourceId: string, patientId: string, patientName: string) => {
+    setBusyId(sourceId);
     try {
-      await remindwellApi.rescheduleAppointment(rescheduleApt.id, rescheduleDate, chosenSlot);
-      showToast(
-        `Moved ${rescheduleApt.patientName} to ${formatLongDate(rescheduleDate)} at ${chosenSlot}`,
-        'success'
-      );
-      setRescheduleApt(null);
-      await loadDay(activeDate);
+      const created = await remindwellApi.backfillSlot({
+        sourceAppointmentId: sourceId,
+        patientId,
+      });
+      await refreshWorkspace();
+      setWaitlistSlot(null);
+      showToast(`Filled open slot with ${patientName}.`, 'success', {
+        onUndo: async () => {
+          await remindwellApi.updateAppointmentStatus(created.id, 'cancelled');
+          await refreshWorkspace();
+        },
+      });
     } catch {
-      showToast('Unable to reschedule appointment', 'error');
+      showToast('Could not fill slot.', 'error');
     } finally {
-      setSavingReschedule(false);
+      setBusyId(null);
     }
   };
 
   const handleResendLink = async (apt: Appointment) => {
+    setBusyId(apt.id);
     try {
-      const { appointment, confirmUrl } = await remindwellApi.resendConfirmLink(apt.id);
-      setSelectedApt(appointment);
-      setAppointments((prev) => prev.map((a) => (a.id === appointment.id ? appointment : a)));
-      try {
-        await navigator.clipboard.writeText(confirmUrl);
-      } catch {
-        // clipboard optional
-      }
-      showToast('Confirmation link resent and copied to clipboard', 'success');
+      await remindwellApi.resendConfirmLink(apt.id);
+      await refreshWorkspace();
+      showToast(`Confirmation link resent to ${apt.patientName}.`, 'success');
     } catch {
-      showToast('Failed to resend link', 'error');
+      showToast('Could not resend link.', 'error');
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const openNewAptDrawer = () => {
-    const firstSvc = services[0];
-    setNewAptForm({
-      patientId: patients[0]?.id ?? '',
-      serviceId: firstSvc?.id ?? '',
-      providerId: firstSvc?.providerIds[0] ?? providers[0]?.id ?? '',
-      date: activeDate,
-      startTime: '11:30',
-      collectDeposit: Boolean(firstSvc?.requireDeposit),
-      paymentMethod: 'ecocash',
-    });
-    setNewAptError('');
-    setNewAptOpen(true);
+  const handleCopyBookingLink = async () => {
+    const url = `${window.location.origin}/book/${branch?.slug ?? 'avondale-main'}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Booking link copied.', 'success');
+    } catch {
+      showToast(url, 'info');
+    }
   };
 
-  const handleCreateAppointment = async (e: React.FormEvent) => {
+  const handleQuickCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAptForm.patientId || !newAptForm.serviceId || !newAptForm.providerId) {
-      setNewAptError('Select a patient, service, and clinician.');
-      return;
-    }
-    setSavingNewApt(true);
-    setNewAptError('');
+    const patient = patients.find((p) => p.id === (nbPatientId || patients[0]?.id));
+    const service = services.find((s) => s.id === (nbServiceId || services[0]?.id));
+    const provider = providers.find((p) => p.id === (nbProviderId || providers[0]?.id));
+    if (!patient || !service || !provider) return;
+    setNbSaving(true);
     try {
       const created = await remindwellApi.createAppointment({
-        patientId: newAptForm.patientId,
-        serviceId: newAptForm.serviceId,
-        providerId: newAptForm.providerId,
-        date: newAptForm.date,
-        startTime: newAptForm.startTime,
-        status: 'confirmed',
-        paymentMethod: newAptForm.collectDeposit ? newAptForm.paymentMethod : undefined,
+        date: activeDateISO,
+        startTime: nbTime,
+        patientId: patient.id,
+        serviceId: service.id,
+        providerId: provider.id,
       });
-      setNewAptOpen(false);
-      showToast(
-        `Scheduled ${created.patientName} at ${created.startTime} (${created.refCode})`,
-        'success'
-      );
-      await loadDay(activeDate);
-    } catch (err) {
-      setNewAptError(err instanceof Error ? err.message : 'Unable to create appointment.');
-    } finally {
-      setSavingNewApt(false);
-    }
-  };
-
-  const openBackfill = (slot: Appointment) => {
-    setBackfillSource(slot);
-    setBackfillPatientId(patients[0]?.id ?? '');
-  };
-
-  const handleConfirmBackfill = async () => {
-    if (!backfillSource || !backfillPatientId) return;
-    setSavingBackfill(true);
-    try {
-      const created = await remindwellApi.backfillSlot({
-        sourceAppointmentId: backfillSource.id,
-        patientId: backfillPatientId,
+      await refreshWorkspace();
+      setNewBookingOpen(false);
+      showToast(`Booked ${patient.name} at ${nbTime}.`, 'success', {
+        onUndo: async () => {
+          await remindwellApi.updateAppointmentStatus(created.id, 'cancelled');
+          await refreshWorkspace();
+        },
       });
-      showToast(`Backfilled ${created.startTime} with ${created.patientName}`, 'success');
-      setBackfillSource(null);
-      setMobileUnscheduledOpen(false);
-      await loadDay(activeDate);
     } catch {
-      showToast('Could not backfill slot', 'error');
+      showToast('Could not add booking.', 'error');
     } finally {
-      setSavingBackfill(false);
+      setNbSaving(false);
     }
   };
 
-  const renderUnscheduledList = () => {
-    if (unscheduledSlots.length === 0) {
-      return (
-        <div className="px-4 py-10 text-center">
-          <p className="text-sm font-medium text-slate-800">No open slots to backfill</p>
-          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-            Cancelled and no-show slots appear here so reception can rebook them fast.
+  const ownerSummaryBlock = (
+    <section
+      key="owner-summary"
+      aria-label="Month-end financial summary"
+      className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2521] to-[#0A1A17] rw-specular-rim overflow-hidden"
+    >
+      <div className="px-5 py-4 border-b border-[#15302B] flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span className="font-mono text-[11px] uppercase tracking-wider text-[#5EEAD4]">
+            Month-end owner focus
+          </span>
+          <h2 className="font-display text-[20px] font-semibold text-[#FAF8F5] mt-0.5">
+            Revenue recovered & attendance pace
+          </h2>
+        </div>
+        <Link
+          to="/app/reports"
+          className="text-[13px] font-medium text-[#A7F3D0] hover:underline underline-offset-4"
+        >
+          Full report →
+        </Link>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#15302B]">
+        <div className="p-4 sm:p-5">
+          <div className="font-mono tabular-nums text-[26px] font-semibold text-[#A7F3D0]">$1,840</div>
+          <div className="text-[12px] text-[#78938C] mt-1">Recovered this month</div>
+        </div>
+        <div className="p-4 sm:p-5">
+          <div className="font-mono tabular-nums text-[26px] font-semibold text-[#FAF8F5]">93.4%</div>
+          <div className="text-[12px] text-[#78938C] mt-1">Confirmation rate</div>
+        </div>
+        <div className="p-4 sm:p-5">
+          <div className="font-mono tabular-nums text-[26px] font-semibold text-[#FAF8F5]">4.1%</div>
+          <div className="text-[12px] text-[#78938C] mt-1">No-show rate (-4.8 pts)</div>
+        </div>
+        <div className="p-4 sm:p-5">
+          <div className="font-mono tabular-nums text-[26px] font-semibold text-[#FAF8F5]">
+            {confirmedCount}/{Math.max(1, activeSchedule.length)}
+          </div>
+          <div className="text-[12px] text-[#78938C] mt-1">Confirmed on screen</div>
+        </div>
+      </div>
+    </section>
+  );
+
+  const clinicianNextUpBlock = nextUp ? (
+    <section
+      key="clinician-next"
+      aria-label="Next patient"
+      className="rw-gloss-card rounded-[12px] border border-[#225C50] bg-gradient-to-b from-[#113D34]/85 to-[#0B2923]/90 rw-specular-rim p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+    >
+      <div className="flex items-center gap-3.5 min-w-0">
+        {nextUpProvider?.avatarUrl && (
+          <img
+            src={nextUpProvider.avatarUrl}
+            alt={nextUpProvider.name}
+            referrerPolicy="no-referrer"
+            className="w-11 h-11 rounded-[10px] object-cover object-top border border-[#195346] shrink-0 hidden sm:block"
+          />
+        )}
+        <div className="min-w-0">
+          <span className="font-mono tabular-nums text-[11px] uppercase tracking-wider text-[#5EEAD4]">
+            Next in room · {nextUp.startTime}
+          </span>
+          <h2 className="font-display text-[22px] font-semibold text-[#FAF8F5] mt-0.5 truncate">
+            {nextUp.patientName}
+          </h2>
+          <p className="text-[14px] text-[#A7F3D0] mt-0.5 truncate">
+            {nextUp.serviceName} · {nextUp.providerName} · {nextUp.durationMinutes} min
           </p>
         </div>
-      );
-    }
-
-    return (
-      <div className="divide-y divide-slate-200/80">
-        {unscheduledSlots.map((slot) => (
-          <div key={slot.id} className="p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                {slot.startTime} – {slot.endTime}
-              </span>
-              <StatusPill status={slot.status} />
-            </div>
-            <div className="text-xs text-slate-600 space-y-0.5">
-              <p className="font-medium text-slate-800">{slot.serviceName}</p>
-              <p>{slot.providerName}</p>
-              <p className="text-slate-400">Previously {slot.patientName}</p>
-            </div>
-            <div className="pt-1">
-              <Button size="sm" variant="primary" fullWidth onClick={() => openBackfill(slot)}>
-                <UserPlus className="h-3.5 w-3.5" />
-                Backfill slot
-              </Button>
-            </div>
-          </div>
-        ))}
       </div>
-    );
-  };
+      <div className="flex items-center gap-2 shrink-0">
+        <Button
+          variant="mint"
+          tone="dark"
+          size="md"
+          disabled={busyId === nextUp.id}
+          onClick={() => void handleStatusChange(nextUp, 'attended')}
+        >
+          Mark attended
+        </Button>
+        <Button
+          variant="secondary"
+          tone="dark"
+          size="md"
+          onClick={() => setSelectedApt(nextUp)}
+        >
+          Details
+        </Button>
+      </div>
+    </section>
+  ) : null;
+
+  const needsYouBlock = (
+    <section key="needs-you" aria-label="Needs your approval" className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#78938C]">
+          Needs you
+        </h2>
+        <span className="font-mono tabular-nums text-[12px] text-[#78938C]">
+          {unconfirmedCount} unconfirmed · {openSlots.length} open
+        </span>
+      </div>
+
+      {backfillProposal && (
+        <div className="rw-gloss-card rounded-[12px] border border-[#225C50] bg-gradient-to-b from-[#10322B] to-[#0A201B] rw-specular-rim p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#5EEAD4]">
+              Waitlist match ready
+            </div>
+            <p className="text-[15px] font-semibold text-[#FAF8F5] mt-1">
+              {backfillProposal.headline}
+            </p>
+            <p className="text-[13px] text-[#9DB5AF] mt-0.5">
+              {backfillProposal.detail} · {backfillProposal.reason}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              tone="dark"
+              variant="mint"
+              onClick={() => void approveProposal(backfillProposal)}
+            >
+              Approve
+            </Button>
+            <Button
+              size="sm"
+              tone="dark"
+              variant="secondary"
+              onClick={() => {
+                const slot = [...todayAppointments, ...tomorrowAppointments].find(
+                  (a) => a.id === backfillProposal.sourceAppointmentId
+                );
+                if (slot) setWaitlistSlot(slot);
+              }}
+            >
+              See all
+            </Button>
+            <Button
+              size="sm"
+              tone="dark"
+              variant="ghost"
+              onClick={() => dismissProposal(backfillProposal.id)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {(reminderProposal || depositProposal) && (
+        <div className="grid sm:grid-cols-2 gap-3">
+          {reminderProposal && (
+            <div className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2420] to-[#091916] rw-specular-rim p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-semibold text-[#FAF8F5]">
+                  {reminderProposal.headline}
+                </div>
+                <p className="text-[12px] text-[#78938C] mt-1">
+                  {reminderProposal.detail}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 pt-2 border-t border-[#15302B]">
+                <Button
+                  size="sm"
+                  tone="dark"
+                  variant="primary"
+                  onClick={() => void approveProposal(reminderProposal)}
+                >
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  tone="dark"
+                  variant="ghost"
+                  onClick={() => dismissProposal(reminderProposal.id)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {depositProposal && (
+            <div className="rw-gloss-card rounded-[12px] border border-[#1E4039] bg-gradient-to-b from-[#0E2420] to-[#091916] rw-specular-rim p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-semibold text-[#FAF8F5]">
+                  {depositProposal.headline}
+                </div>
+                <p className="text-[12px] text-[#78938C] mt-1">
+                  {depositProposal.detail}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 pt-2 border-t border-[#15302B]">
+                <Button
+                  size="sm"
+                  tone="dark"
+                  variant="secondary"
+                  onClick={() => void approveProposal(depositProposal)}
+                >
+                  Send prompt
+                </Button>
+                <Button
+                  size="sm"
+                  tone="dark"
+                  variant="ghost"
+                  onClick={() => dismissProposal(depositProposal.id)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!backfillProposal && !reminderProposal && !depositProposal && (
+        <div className="rounded-[10px] border border-[#1A3933] bg-[#0C1E1B] px-4 py-3 flex items-center gap-2.5 text-[13px] text-[#9DB5AF]">
+          <span className="inline-flex items-center justify-center w-5 h-5 rounded-[6px] bg-[#0D352D] text-[#A7F3D0]">
+            <FlatCheck size={11} strokeWidth={3} />
+          </span>
+          All reminders, deposits, and open slots are settled.
+        </div>
+      )}
+    </section>
+  );
+
+  const timelineBlock = (
+    <section key="timeline" aria-label="Appointment timeline" className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="font-mono tabular-nums text-[11px] uppercase tracking-[0.12em] text-[#78938C]">
+          Schedule · {activeSchedule.length} visits
+        </h2>
+        <span className="text-[12px] text-[#78938C] md:hidden">
+          Swipe row left for quick status
+        </span>
+      </div>
+
+      {loading ? (
+        <TimelineSkeleton rows={5} />
+      ) : appointments.length === 0 ? (
+        <div className="rounded-[12px] border border-[#1A3933] bg-[#0C1E1B] p-8 text-center space-y-4">
+          <p className="font-display text-[22px] text-[#FAF8F5]">
+            No appointments today — share your booking link
+          </p>
+          <p className="text-[14px] text-[#78938C] max-w-[420px] mx-auto">
+            Patients pick a 15-minute slot on their phone without creating an account.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              variant="mint"
+              tone="dark"
+              onClick={() => void handleCopyBookingLink()}
+            >
+              <Copy className="w-4 h-4" aria-hidden="true" />
+              Copy booking link
+            </Button>
+            <Button
+              variant="secondary"
+              tone="dark"
+              onClick={() => setNewBookingOpen(true)}
+            >
+              Add manually
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Timeline
+          appointments={appointments}
+          busyId={busyId}
+          onSelect={(apt) => setSelectedApt(apt)}
+          onStatusChange={(apt, status) => void handleStatusChange(apt, status)}
+          onReschedule={(apt) => {
+            setRescheduleApt(apt);
+            setRescheduleDate(apt.date);
+            setRescheduleTime(apt.startTime);
+          }}
+        />
+      )}
+    </section>
+  );
+
+  const orderedSections =
+    roleMode === 'owner'
+      ? [ownerSummaryBlock, needsYouBlock, timelineBlock]
+      : roleMode === 'clinician'
+      ? [clinicianNextUpBlock, timelineBlock, needsYouBlock]
+      : [needsYouBlock, timelineBlock];
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900">
-            {dayMode === 'today' ? 'Today' : 'Tomorrow'}, {formatLongDate(activeDate)}
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            {branch?.name ?? 'Avondale Medical & Dental'} · Daily schedule & slot backfill
+          <p className="font-mono text-[12px] text-[#78938C]">
+            {branch?.name ?? 'Clinic'} ·{' '}
+            {roleMode === 'reception'
+              ? 'Morning reception order'
+              : roleMode === 'owner'
+              ? 'Month-end owner order'
+              : 'Clinician room order'}
           </p>
+          <h1 className="font-display text-[28px] sm:text-[36px] font-semibold leading-tight text-[#FAF8F5] mt-1">
+            {dayView === 'today' ? 'Today' : 'Tomorrow'}, {formatLongDate(activeDateISO)}
+          </h1>
         </div>
 
-        {/* Controls: Today/Tomorrow segmented switch + New Appointment + Mobile Unscheduled */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex items-center p-1 bg-slate-200/75 rounded-xl"
             role="group"
-            aria-label="Select schedule day"
+            aria-label="Choose day"
+            className="inline-flex rounded-[9px] border border-[#1E4039] bg-[#091916] p-1 rw-specular-rim"
           >
-            {(['today', 'tomorrow'] as const).map((mode) => {
-              const active = dayMode === mode;
+            {(['today', 'tomorrow'] as const).map((view) => {
+              const active = dayView === view;
               return (
                 <button
-                  key={mode}
+                  key={view}
                   type="button"
-                  aria-pressed={active}
-                  onClick={() => setDayMode(mode)}
-                  className={`relative min-h-[38px] px-3.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                    active ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                  onClick={() => setDayView(view)}
+                  className={`relative px-3 py-1.5 text-[13px] font-medium rounded-[7px] cursor-pointer transition-colors ${
+                    active ? 'text-[#FAF8F5]' : 'text-[#9DB5AF] hover:text-[#FAF8F5]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="today-day-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute inset-0 rounded-lg bg-white shadow-xs"
+                      transition={RW_SPRING_SNAPPY}
+                      className="absolute inset-0 rounded-[7px] bg-gradient-to-b from-[#138A80] to-[#0F766E] border border-[#22A89C] rw-gloss-btn"
                       aria-hidden="true"
                     />
                   )}
-                  <span className="relative z-10">{mode === 'today' ? 'Today' : 'Tomorrow'}</span>
+                  <span className="relative z-10 capitalize">{view}</span>
                 </button>
               );
             })}
           </div>
 
           <Button
-            variant="primary"
-            size="sm"
-            onClick={openNewAptDrawer}
-            className="bg-gradient-to-r from-teal-700 to-emerald-700 hover:from-teal-800 hover:to-emerald-800 border-0"
-          >
-            <Plus className="h-4 w-4" />
-            New visit
-          </Button>
-
-          <Button
             variant="secondary"
+            tone="dark"
             size="sm"
-            onClick={handleCopyBookingUrl}
-            className="hidden sm:inline-flex"
+            onClick={() => setNewBookingOpen(true)}
           >
-            {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
-            {copiedUrl ? 'Link copied' : 'Copy link'}
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            className="lg:hidden"
-            onClick={() => setMobileUnscheduledOpen(true)}
-          >
-            <Layers className="h-4 w-4" />
-            Open ({unscheduledSlots.length})
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            New booking
           </Button>
         </div>
       </div>
 
-      {/* Single-elevation 4-column summary strip */}
-      <div className="rounded-2xl border border-slate-200 bg-white grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 overflow-hidden shadow-xs">
-        <div className="px-4 py-3.5">
-          <p className="text-xs text-slate-500">Scheduled</p>
-          <p className="text-xl font-bold font-mono text-slate-900 tabular-nums mt-0.5">
-            {counts.active}
-          </p>
-        </div>
-        <div className="px-4 py-3.5 border-l border-slate-200/80 sm:border-l-0">
-          <p className="text-xs text-slate-500">Confirmed</p>
-          <p className="text-xl font-bold font-mono text-emerald-700 tabular-nums mt-0.5">
-            {counts.confirmed}
-          </p>
-        </div>
-        <div className="px-4 py-3.5">
-          <p className="text-xs text-slate-500">Attended</p>
-          <p className="text-xl font-bold font-mono text-emerald-950 tabular-nums mt-0.5">
-            {counts.attended}
-          </p>
-        </div>
-        <div className="px-4 py-3.5 border-l border-slate-200/80 sm:border-l-0">
-          <p className="text-xs text-slate-500">Open to backfill</p>
-          <p className="text-xl font-bold font-mono text-amber-700 tabular-nums mt-0.5">
-            {counts.open}
-          </p>
-        </div>
-      </div>
-
-      {/* Main split: Timeline + Right Rail Desktop */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-8 xl:col-span-9 min-w-0 space-y-3">
-          {/* Zero-scroll wrapping quick filter grid */}
-          {!loading && !error && appointments.length > 0 && (
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div
-                className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto"
-                role="tablist"
-                aria-label="Filter today's appointments"
-              >
-                {(
-                  [
-                    { key: 'all', label: `All (${appointments.length})` },
-                    { key: 'booked', label: `Awaiting (${counts.booked})` },
-                    { key: 'confirmed', label: `Confirmed (${counts.confirmed})` },
-                    { key: 'attended', label: `Attended (${counts.attended})` },
-                    { key: 'open', label: `Open (${counts.open})` },
-                  ] as Array<{ key: TodayFilter; label: string }>
-                ).map((item) => {
-                  const active = statusFilter === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setStatusFilter(item.key)}
-                      className={`min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                        active
-                          ? 'bg-gradient-to-r from-slate-900 to-teal-950 text-white shadow-xs'
-                          : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="hidden md:block text-[11px] text-slate-400">
-                Click any visit for history & patient link
-              </p>
-            </div>
-          )}
-
-          {loading ? (
-            <TimelineSkeleton rows={6} />
-          ) : error ? (
-            <div className="rounded-2xl border border-red-200 bg-red-50 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm font-semibold text-red-900">Unable to load schedule</p>
-                  <p className="text-xs text-red-700 mt-0.5">{error}</p>
-                </div>
-              </div>
-              <Button size="sm" variant="secondary" onClick={() => loadDay(activeDate)}>
-                Retry
-              </Button>
-            </div>
-          ) : appointments.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center space-y-4">
-              <div className="mx-auto h-12 w-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-500">
-                <Clock className="h-5 w-5" />
-              </div>
-              <div className="space-y-1 max-w-sm mx-auto">
-                <h2 className="text-base font-semibold text-slate-900">
-                  No appointments {dayMode === 'today' ? 'today' : 'tomorrow'}.
-                </h2>
-                <p className="text-sm text-slate-500">
-                  Share your booking page → let patients pick an open time directly.
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
-                <Button variant="primary" onClick={handleCopyBookingUrl}>
-                  {copiedUrl ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                  {copiedUrl ? 'Copied link' : 'Copy booking page'}
-                </Button>
-                <Link to={`/book/${branch?.slug ?? 'avondale-main'}`}>
-                  <Button variant="secondary">
-                    Open booking page
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-              </div>
-            </div>
-          ) : visibleAppointments.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center space-y-3">
-              <p className="text-sm font-semibold text-slate-900">
-                No appointments in this filter
-              </p>
-              <Button size="sm" variant="secondary" onClick={() => setStatusFilter('all')}>
-                Show all visits
-              </Button>
-            </div>
-          ) : (
-            <Timeline
-              appointments={visibleAppointments}
-              pendingIds={pendingIds}
-              onQuickStatus={handleQuickStatus}
-              onReschedule={openRescheduleDrawer}
-              onSelectAppointment={setSelectedApt}
-            />
-          )}
-        </section>
-
-        {/* Desktop Right Rail: Unscheduled */}
-        <aside
-          aria-label="Unscheduled open slots"
-          className="hidden lg:block lg:col-span-4 xl:col-span-3 rounded-2xl border border-slate-200 bg-white overflow-hidden sticky top-6 shadow-xs"
-        >
-          <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">Unscheduled</h2>
-              <p className="text-xs text-slate-500">Cancelled & no-show slots</p>
-            </div>
-            <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
-              {unscheduledSlots.length}
-            </span>
-          </div>
-          {renderUnscheduledList()}
-        </aside>
-      </div>
-
-      {/* Mobile Bottom Sheet for Unscheduled */}
-      <Drawer
-        open={mobileUnscheduledOpen}
-        onClose={() => setMobileUnscheduledOpen(false)}
-        title="Unscheduled"
-        subtitle="Cancelled and no-show slots available to backfill"
-      >
-        <div className="-mx-5 -my-5">{renderUnscheduledList()}</div>
-      </Drawer>
+      {orderedSections}
 
       {/* Appointment Detail Drawer */}
       <Drawer
@@ -627,122 +616,114 @@ export function TodayPage() {
             ? `${selectedApt.refCode} · ${formatLongDate(selectedApt.date)} at ${selectedApt.startTime}`
             : undefined
         }
+        footer={
+          selectedApt && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                tone="dark"
+                variant="secondary"
+                onClick={() => void handleResendLink(selectedApt)}
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                Resend confirm link
+              </Button>
+              <Button
+                size="sm"
+                tone="dark"
+                variant="primary"
+                onClick={() => {
+                  const apt = selectedApt;
+                  setSelectedApt(null);
+                  setRescheduleApt(apt);
+                  setRescheduleDate(apt.date);
+                  setRescheduleTime(apt.startTime);
+                }}
+              >
+                Reschedule
+              </Button>
+            </div>
+          )
+        }
       >
         {selectedApt && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
+          <div className="space-y-5">
+            <div className="flex items-center justify-between gap-2">
               <StatusPill status={selectedApt.status} />
-              <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+              <span className="font-mono tabular-nums text-[14px] text-[#9DB5AF]">
                 {formatCurrency(selectedApt.priceCents)}
               </span>
             </div>
 
-            <dl className="grid grid-cols-2 gap-4 text-sm border-y border-slate-200 py-4">
+            <dl className="grid grid-cols-2 gap-3 rounded-[10px] border border-[#1A3933] bg-[#071412] p-4 text-[13px]">
               <div>
-                <dt className="text-xs text-slate-500">Service</dt>
-                <dd className="font-medium text-slate-900 mt-0.5">{selectedApt.serviceName}</dd>
+                <dt className="text-[#78938C]">Service</dt>
+                <dd className="text-[#FAF8F5] font-medium mt-0.5">{selectedApt.serviceName}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Provider</dt>
-                <dd className="font-medium text-slate-900 mt-0.5">{selectedApt.providerName}</dd>
+                <dt className="text-[#78938C]">Clinician</dt>
+                <dd className="text-[#FAF8F5] font-medium mt-0.5">{selectedApt.providerName}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Phone</dt>
-                <dd className="font-mono text-xs text-slate-800 mt-0.5 tabular-nums">
-                  {selectedApt.patientPhone}
-                </dd>
+                <dt className="text-[#78938C]">Phone</dt>
+                <dd className="font-mono text-[#FAF8F5] mt-0.5">{selectedApt.patientPhone}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Duration</dt>
-                <dd className="text-slate-800 mt-0.5 tabular-nums">
-                  {selectedApt.durationMinutes} min
+                <dt className="text-[#78938C]">Deposit</dt>
+                <dd className="text-[#FAF8F5] mt-0.5">
+                  {selectedApt.depositAmountCents
+                    ? `${formatCurrency(selectedApt.depositAmountCents)} · ${
+                        selectedApt.depositPaid ? 'Paid' : 'Pending'
+                      }`
+                    : 'Not required'}
                 </dd>
               </div>
             </dl>
 
-            {selectedApt.depositPaid && selectedApt.paymentMethod && (
-              <div className="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50/80 to-teal-50/50 p-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <PaymentMethodLogo method={selectedApt.paymentMethod} size="sm" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-emerald-950 truncate">
-                      Dischub deposit paid
-                    </p>
-                    <p className="text-[11px] text-emerald-800">
-                      {DISCHUB_METHODS[selectedApt.paymentMethod].name}
-                    </p>
-                  </div>
-                </div>
-                <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums shrink-0">
-                  {formatCurrency(selectedApt.depositAmountCents ?? 0)}
-                </span>
-              </div>
-            )}
-
-            <div className="space-y-2.5">
-              <p className="text-xs font-medium text-slate-500">Quick status</p>
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#78938C] mb-2">
+                Update status
+              </p>
               <div className="grid grid-cols-2 gap-2">
                 {(['confirmed', 'attended', 'no_show', 'cancelled'] as AppointmentStatus[]).map(
                   (st) => (
                     <Button
                       key={st}
                       size="sm"
-                      variant={selectedApt.status === st ? 'primary' : 'secondary'}
-                      onClick={() => handleQuickStatus(selectedApt, st)}
+                      tone="dark"
+                      variant={selectedApt.status === st ? 'mint' : 'secondary'}
+                      onClick={() => void handleStatusChange(selectedApt, st)}
                     >
-                      {st === 'no_show'
-                        ? 'No-show'
-                        : st.charAt(0).toUpperCase() + st.slice(1)}
+                      {st.replace('_', ' ')}
                     </Button>
                   )
                 )}
               </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    const target = selectedApt;
-                    setSelectedApt(null);
-                    openRescheduleDrawer(target);
-                  }}
-                >
-                  <CalendarClock className="h-3.5 w-3.5" />
-                  Reschedule
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => handleResendLink(selectedApt)}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Resend link
-                </Button>
-                <Link to={`/c/${selectedApt.confirmToken}`}>
-                  <Button size="sm" variant="ghost">
-                    Open patient link
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
-                </Link>
-              </div>
             </div>
 
-            <div className="space-y-3">
-              <h3 className="text-xs font-medium text-slate-500">Activity history</h3>
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[#78938C] mb-2">
+                Activity
+              </p>
               {selectedApt.history.length === 0 ? (
-                <p className="text-xs text-slate-400">No activity recorded yet.</p>
+                <p className="text-[13px] text-[#78938C]">No activity logged yet.</p>
               ) : (
-                <ol className="space-y-3 border-l border-slate-200 pl-4 ml-1">
-                  {selectedApt.history.map((entry) => (
-                    <li key={entry.id} className="space-y-0.5">
-                      <p className="text-xs font-medium text-slate-900">{entry.action}</p>
-                      <p className="text-xs text-slate-500">{entry.detail}</p>
-                      <p className="text-[11px] text-slate-400 font-mono tabular-nums">
-                        {formatRelativeTimestamp(entry.timestamp)} · {entry.actor}
-                      </p>
+                <ul className="space-y-2.5">
+                  {selectedApt.history.map((h) => (
+                    <li
+                      key={h.id}
+                      className="rounded-[8px] border border-[#1A3933] bg-[#071412] p-3 text-[13px]"
+                    >
+                      <div className="flex justify-between gap-2">
+                        <span className="font-medium text-[#FAF8F5]">{h.action}</span>
+                        <span className="font-mono text-[11px] text-[#78938C]">
+                          {formatRelativeTimestamp(h.timestamp)}
+                        </span>
+                      </div>
+                      <p className="text-[#9DB5AF] text-[12px] mt-1">{h.detail}</p>
                     </li>
                   ))}
-                </ol>
+                </ul>
               )}
             </div>
           </div>
@@ -753,217 +734,113 @@ export function TodayPage() {
       <Drawer
         open={Boolean(rescheduleApt)}
         onClose={() => setRescheduleApt(null)}
-        title="Reschedule appointment"
+        title="Reschedule visit"
+        subtitle={rescheduleApt?.patientName}
+      >
+        <form onSubmit={handleRescheduleSubmit} className="space-y-4">
+          <TextInput
+            label="New date"
+            type="date"
+            required
+            value={rescheduleDate}
+            onChange={(e) => setRescheduleDate(e.target.value)}
+          />
+          <TextInput
+            label="New time"
+            type="time"
+            required
+            value={rescheduleTime}
+            onChange={(e) => setRescheduleTime(e.target.value)}
+          />
+          <Button type="submit" variant="mint" tone="dark" fullWidth loading={Boolean(busyId)}>
+            Save new time
+          </Button>
+        </form>
+      </Drawer>
+
+      {/* Waitlist All Candidates Drawer */}
+      <Drawer
+        open={Boolean(waitlistSlot)}
+        onClose={() => setWaitlistSlot(null)}
+        title="Fill open slot"
         subtitle={
-          rescheduleApt
-            ? `${rescheduleApt.patientName} · ${rescheduleApt.serviceName}`
+          waitlistSlot
+            ? `${formatLongDate(waitlistSlot.date)} · ${waitlistSlot.startTime} · ${waitlistSlot.serviceName}`
             : undefined
         }
-        footer={
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="secondary" onClick={() => setRescheduleApt(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!chosenSlot}
-              loading={savingReschedule}
-              onClick={handleConfirmReschedule}
-            >
-              {chosenSlot ? `Move to ${chosenSlot}` : 'Select a time'}
-            </Button>
-          </div>
-        }
       >
-        <div className="space-y-5">
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-slate-600">Select new date</p>
-            <DateStrip
-              selectedDate={rescheduleDate}
-              onSelectDate={(d) => {
-                setRescheduleDate(d);
-                setChosenSlot(null);
-              }}
-            />
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-slate-600">Available times</p>
-            <SlotGrid
-              slots={rescheduleSlots}
-              selectedStartTime={chosenSlot}
-              onSelectSlot={(s) => setChosenSlot(s.startTime)}
-              loading={loadingSlots}
-            />
-          </div>
+        <div className="space-y-2.5">
+          <p className="text-[13px] text-[#9DB5AF]">
+            Ordered by attendance reliability. Tapping Assign updates the schedule and can be undone.
+          </p>
+          {waitlistCandidates.slice(0, 6).map((p) => (
+            <div
+              key={p.id}
+              className="rounded-[10px] border border-[#1A3933] bg-[#071412] p-3.5 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <div className="text-[14px] font-semibold text-[#FAF8F5] truncate">
+                  {p.name}
+                </div>
+                <div className="font-mono tabular-nums text-[12px] text-[#78938C] mt-0.5">
+                  {p.totalVisits} visits · {p.noShowCount} no-shows
+                </div>
+              </div>
+              <Button
+                size="sm"
+                tone="dark"
+                variant="mint"
+                disabled={!waitlistSlot || busyId === waitlistSlot.id}
+                onClick={() =>
+                  waitlistSlot && void handleManualBackfill(waitlistSlot.id, p.id, p.name)
+                }
+              >
+                Assign
+              </Button>
+            </div>
+          ))}
         </div>
       </Drawer>
 
-      {/* Backfill Dialog */}
-      <Dialog
-        open={Boolean(backfillSource)}
-        onClose={() => setBackfillSource(null)}
-        title="Backfill open slot"
-        description={
-          backfillSource
-            ? `Assign a patient to ${backfillSource.startTime} – ${backfillSource.endTime} (${backfillSource.serviceName} with ${backfillSource.providerName}).`
-            : undefined
-        }
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setBackfillSource(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              loading={savingBackfill}
-              disabled={!backfillPatientId}
-              onClick={handleConfirmBackfill}
-            >
-              Confirm backfill
-            </Button>
-          </>
-        }
-      >
-        <SelectInput
-          label="Select patient"
-          value={backfillPatientId}
-          onChange={(e) => setBackfillPatientId(e.target.value)}
-        >
-          {patients.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.phone})
-            </option>
-          ))}
-        </SelectInput>
-      </Dialog>
-
-      {/* New Appointment Drawer */}
+      {/* Quick New Booking Drawer */}
       <Drawer
-        open={newAptOpen}
-        onClose={() => setNewAptOpen(false)}
-        title="Schedule new visit"
-        subtitle="Add a walk-in or phone booking directly to today's schedule"
+        open={newBookingOpen}
+        onClose={() => setNewBookingOpen(false)}
+        title="Add appointment"
+        subtitle={`For ${formatLongDate(activeDateISO)}`}
       >
-        <form onSubmit={handleCreateAppointment} className="space-y-4">
+        <form onSubmit={handleQuickCreate} className="space-y-4">
           <SelectInput
             label="Patient"
-            value={newAptForm.patientId}
-            onChange={(e) => setNewAptForm((f) => ({ ...f, patientId: e.target.value }))}
-          >
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.phone})
-              </option>
-            ))}
-          </SelectInput>
-
+            value={nbPatientId || patients[0]?.id || ''}
+            onChange={(e) => setNbPatientId(e.target.value)}
+            options={patients.map((p) => ({ value: p.id, label: `${p.name} (${p.phone})` }))}
+          />
           <SelectInput
             label="Service"
-            value={newAptForm.serviceId}
-            onChange={(e) => {
-              const svc = services.find((s) => s.id === e.target.value);
-              setNewAptForm((f) => ({
-                ...f,
-                serviceId: e.target.value,
-                providerId: svc?.providerIds[0] ?? f.providerId,
-                collectDeposit: Boolean(svc?.requireDeposit),
-              }));
-            }}
-          >
-            {services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.durationMinutes}m · {formatCurrency(s.priceCents)})
-              </option>
-            ))}
-          </SelectInput>
-
+            value={nbServiceId || services[0]?.id || ''}
+            onChange={(e) => setNbServiceId(e.target.value)}
+            options={services.map((s) => ({
+              value: s.id,
+              label: `${s.name} · ${s.durationMinutes}m`,
+            }))}
+          />
           <SelectInput
             label="Clinician"
-            value={newAptForm.providerId}
-            onChange={(e) => setNewAptForm((f) => ({ ...f, providerId: e.target.value }))}
-          >
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} — {p.role}
-              </option>
-            ))}
-          </SelectInput>
-
-          <div className="grid grid-cols-2 gap-3">
-            <TextInput
-              type="date"
-              label="Date"
-              value={newAptForm.date}
-              onChange={(e) => setNewAptForm((f) => ({ ...f, date: e.target.value }))}
-            />
-            <TextInput
-              type="time"
-              label="Start time"
-              value={newAptForm.startTime}
-              onChange={(e) => setNewAptForm((f) => ({ ...f, startTime: e.target.value }))}
-            />
-          </div>
-
-          {services.find((s) => s.id === newAptForm.serviceId)?.requireDeposit && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-              <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-                <span>
-                  Record Dischub deposit (
-                  {formatCurrency(
-                    services.find((s) => s.id === newAptForm.serviceId)?.depositAmountCents ?? 0
-                  )}
-                  )
-                </span>
-                <input
-                  type="checkbox"
-                  checked={newAptForm.collectDeposit}
-                  onChange={(e) =>
-                    setNewAptForm((f) => ({ ...f, collectDeposit: e.target.checked }))
-                  }
-                  className="h-4 w-4 accent-teal-700 rounded"
-                />
-              </label>
-
-              {newAptForm.collectDeposit && (
-                <div className="grid grid-cols-2 gap-2">
-                  {ALL_DISCHUB_METHOD_IDS.map((mId) => (
-                    <button
-                      key={mId}
-                      type="button"
-                      aria-pressed={newAptForm.paymentMethod === mId}
-                      onClick={() => setNewAptForm((f) => ({ ...f, paymentMethod: mId }))}
-                      className={`rounded-xl border p-2 flex items-center gap-2 text-left cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                        newAptForm.paymentMethod === mId
-                          ? 'border-teal-600 bg-teal-50/70 ring-1 ring-teal-600/20'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                      }`}
-                    >
-                      <PaymentMethodLogo method={mId} size="sm" />
-                      <span className="text-[11px] font-semibold text-slate-800 truncate">
-                        {DISCHUB_METHODS[mId].name}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {newAptError && (
-            <p role="alert" className="text-xs text-red-600 font-medium">
-              {newAptError}
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setNewAptOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" loading={savingNewApt}>
-              <Plus className="h-4 w-4" />
-              Save appointment
-            </Button>
-          </div>
+            value={nbProviderId || providers[0]?.id || ''}
+            onChange={(e) => setNbProviderId(e.target.value)}
+            options={providers.map((p) => ({ value: p.id, label: p.name }))}
+          />
+          <TextInput
+            label="Start time"
+            type="time"
+            required
+            value={nbTime}
+            onChange={(e) => setNbTime(e.target.value)}
+          />
+          <Button type="submit" variant="mint" tone="dark" fullWidth loading={nbSaving}>
+            Create appointment
+          </Button>
         </form>
       </Drawer>
     </div>

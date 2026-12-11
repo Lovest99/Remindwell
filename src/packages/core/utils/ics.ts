@@ -109,3 +109,60 @@ export function downloadAppointmentsCSV(appointments: Appointment[], filename = 
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function downloadDemoICS(params: {
+  refCode: string;
+  clinicName: string;
+  contactName: string;
+  dateISO: string;
+  startTime: string;
+  meetingFormat: string;
+}): void {
+  const [hStr, mStr] = params.startTime.split(':');
+  const startMin = Number(hStr) * 60 + Number(mStr);
+  const endMin = startMin + 15;
+  const endH = String(Math.floor(endMin / 60)).padStart(2, '0');
+  const endM = String(endMin % 60).padStart(2, '0');
+  const endTime = `${endH}:${endM}`;
+
+  const nowStamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
+  const start = toICSDateTime(params.dateISO, params.startTime);
+  const end = toICSDateTime(params.dateISO, endTime);
+
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Remindwell//Clinic Demo//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:${params.refCode}@remindwell.co.zw`,
+    `DTSTAMP:${nowStamp}`,
+    `DTSTART:${start}`,
+    `DTEND:${end}`,
+    `SUMMARY:${escapeICS(`Remindwell 15-Min Walkthrough — ${params.clinicName}`)}`,
+    `DESCRIPTION:${escapeICS(
+      `Reference: ${params.refCode}\nHost: Remindwell Onboarding Desk (hello@remindwell.co.zw)\nAttendee: ${params.contactName}\nFormat: ${params.meetingFormat}\nAgenda: Branch hours import, live WhatsApp confirmation test, and Dischub deposit setup.`
+    )}`,
+    `LOCATION:${escapeICS(params.meetingFormat)}`,
+    'STATUS:CONFIRMED',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+
+  const blob = new Blob([lines.join('\r\n')], {
+    type: 'text/calendar;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `remindwell-demo-${params.refCode.toLowerCase()}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+

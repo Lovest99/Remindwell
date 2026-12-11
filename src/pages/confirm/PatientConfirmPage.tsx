@@ -1,388 +1,202 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import {
-  CheckCircle2,
-  CalendarPlus,
-  CalendarClock,
-  MapPin,
-  User,
-  AlertCircle,
-  ArrowRight,
-  XCircle,
-  Phone,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { remindwellApi } from '../../packages/core/api-client/remindwell';
-import type {
-  AlternativeSlot,
-  Appointment,
-  Branch,
-} from '../../packages/core/schemas/remindwell';
-import { formatCurrency, formatFullDate, formatLongDate } from '../../packages/core/utils/format';
-import { downloadAppointmentICS } from '../../packages/core/utils/ics';
+import type { ConfirmTokenPayload } from '../../packages/core/schemas/remindwell';
+import { formatFullDate, formatLongDate } from '../../packages/core/utils/format';
 import {
   Button,
+  buttonClasses,
+  CardSkeleton,
   Dialog,
-  DISCHUB_METHODS,
-  PaymentMethodLogo,
-  Skeleton,
-  useToast,
+  FlatCheck,
+  StatusPill,
 } from '../../packages/ui';
+import { PublicLinkShell } from '../../shells/PublicLinkShell';
+import { usePageMeta } from '../../packages/core/utils/seo';
 
-type OutcomeState = 'idle' | 'confirmed' | 'rescheduled' | 'cancelled';
-
-export function PatientConfirmPage() {
+export default function PatientConfirmPage() {
   const { token = '' } = useParams();
-  const { showToast } = useToast();
+  const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [branch, setBranch] = useState<Branch | null>(null);
-  const [appointment, setAppointment] = useState<Appointment | null>(null);
-  const [alternativeSlots, setAlternativeSlots] = useState<AlternativeSlot[]>([]);
-
-  const [outcome, setOutcome] = useState<OutcomeState>('idle');
+  const [expired, setExpired] = useState(false);
+  const [payload, setPayload] = useState<ConfirmTokenPayload | null>(null);
   const [showAlternatives, setShowAlternatives] = useState(false);
-  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const loadToken = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const payload = await remindwellApi.verifyConfirmToken(token);
-      setBranch(payload.branch);
-      setAppointment(payload.appointment);
-      setAlternativeSlots(payload.alternativeSlots);
-      document.documentElement.style.setProperty('--brand-primary', payload.branch.brandColor);
-      if (payload.appointment.status === 'cancelled') {
-        setOutcome('cancelled');
-      } else {
-        setOutcome('idle');
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'This confirmation link is invalid or has expired.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
+  usePageMeta({
+    title: payload
+      ? `Confirm your visit — ${payload.branch.name}`
+      : 'Confirm your appointment — Remindwell',
+    description: 'Confirm, reschedule, or cancel your clinic appointment in one tap.',
+    canonicalPath: `/c/${token}`,
+  });
 
   useEffect(() => {
-    loadToken();
-  }, [loadToken]);
+    let active = true;
+    setLoading(true);
+    setExpired(false);
+    remindwellApi
+      .verifyConfirmToken(token)
+      .then((res) => {
+        if (active) setPayload(res);
+      })
+      .catch(() => {
+        if (active) setExpired(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
-  const handleConfirmComing = async () => {
-    setSubmitting(true);
+  const handleConfirm = async () => {
+    setBusy(true);
     try {
       const updated = await remindwellApi.postPublicConfirm(token);
-      setAppointment(updated);
-      setOutcome('confirmed');
-    } catch {
-      showToast('Could not confirm appointment. Please try again.', 'error');
+      navigate(`/c/${token}/done?action=confirmed`, {
+        state: { appointment: updated, branch: payload?.branch },
+      });
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handleSelectAlternative = async (slot: AlternativeSlot) => {
-    setSubmitting(true);
+  const handleReschedule = async (date: string, startTime: string) => {
+    setBusy(true);
     try {
       const updated = await remindwellApi.postPublicReschedule(token, {
-        date: slot.date,
-        startTime: slot.startTime,
+        date,
+        startTime,
       });
-      setAppointment(updated);
-      setShowAlternatives(false);
-      setOutcome('rescheduled');
-    } catch {
-      showToast('Unable to move appointment to that time.', 'error');
+      navigate(`/c/${token}/done?action=rescheduled`, {
+        state: { appointment: updated, branch: payload?.branch },
+      });
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handleConfirmCancel = async () => {
-    setSubmitting(true);
+  const handleCancel = async () => {
+    setBusy(true);
     try {
       const updated = await remindwellApi.postPublicCancel(token);
-      setAppointment(updated);
-      setCancelDialogOpen(false);
-      setOutcome('cancelled');
-    } catch {
-      showToast('Unable to cancel appointment.', 'error');
+      setCancelOpen(false);
+      navigate(`/c/${token}/done?action=cancelled`, {
+        state: { appointment: updated, branch: payload?.branch },
+      });
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const handleAddToCalendar = () => {
-    if (!appointment || !branch) return;
-    downloadAppointmentICS(appointment, branch);
-    showToast('Calendar invite downloaded', 'success');
-  };
-
-  const clinicInitials = branch
-    ? branch.name
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0])
-        .join('')
-        .toUpperCase()
-    : 'RW';
-
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-11 w-11 rounded-2xl" />
-          <div className="space-y-1.5">
-            <Skeleton className="h-3.5 w-36" />
-            <Skeleton className="h-5 w-44" />
-          </div>
-        </div>
-        <Skeleton className="h-60 w-full rounded-2xl" />
-        <Skeleton className="h-12 w-full rounded-xl" />
-        <Skeleton className="h-12 w-full rounded-xl" />
-      </div>
-    );
-  }
-
-  if (error || !appointment || !branch) {
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-4 shadow-xs">
-        <AlertCircle className="h-9 w-9 text-red-500 mx-auto" />
-        <div className="space-y-1">
-          <h1 className="text-lg font-semibold text-slate-900">Link unavailable</h1>
-          <p className="text-sm text-slate-500">{error}</p>
-        </div>
-        <div className="flex flex-col sm:flex-row justify-center gap-2 pt-2">
-          <Button variant="secondary" onClick={loadToken}>
-            Try again
-          </Button>
-          <Link to="/book/avondale-main">
-            <Button variant="brand">Book a new appointment</Button>
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      {/* Header: clinic logo + "Your appointment" */}
-      <header className="flex items-center gap-3.5">
-        <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-teal-700 via-teal-900 to-slate-900 text-white flex items-center justify-center text-sm font-bold shrink-0 shadow-xs">
-          {clinicInitials}
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500 truncate">{branch.name}</p>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            Your appointment
+    <PublicLinkShell branch={payload?.branch ?? null}>
+      {loading ? (
+        <CardSkeleton count={1} />
+      ) : expired || !payload ? (
+        <div className="rounded-[14px] border border-[#E4DDD0] bg-[#FFFFFF] p-7 text-center space-y-4 rw-elev">
+          <p className="font-mono text-[12px] uppercase tracking-wider text-[#5A6C68]">
+            Link expired
+          </p>
+          <h1 className="font-display text-[26px] font-semibold text-[#0B1F1C]">
+            This appointment link is no longer active.
           </h1>
-        </div>
-      </header>
-
-      {/* Success State: CONFIRMED */}
-      {outcome === 'confirmed' && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl border border-emerald-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in"
-        >
-          <div className="mx-auto h-16 w-16 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-            <CheckCircle2 className="h-9 w-9" />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-xl font-bold text-slate-900">
-              See you on {formatFullDate(appointment.date)}
-            </h2>
-            <p className="text-sm text-slate-600">
-              {appointment.serviceName} with {appointment.providerName} at{' '}
-              <span className="font-mono font-semibold text-slate-900">
-                {appointment.startTime}
-              </span>
-            </p>
-            <p className="text-xs text-slate-500">{branch.address}</p>
-          </div>
-          <Button variant="brand" size="lg" fullWidth onClick={handleAddToCalendar}>
-            <CalendarPlus className="h-5 w-5" />
-            Add to calendar
-          </Button>
-        </div>
-      )}
-
-      {/* Success State: RESCHEDULED */}
-      {outcome === 'rescheduled' && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl border border-amber-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in"
-        >
-          <div className="mx-auto h-16 w-16 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
-            <CalendarClock className="h-9 w-9" />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-amber-800">Appointment rescheduled</p>
-            <h2 className="text-xl font-bold text-slate-900">
-              New time: {formatLongDate(appointment.date)} at{' '}
-              <span className="font-mono">{appointment.startTime}</span>
-            </h2>
-            <p className="text-sm text-slate-600">
-              {appointment.serviceName} with {appointment.providerName}
-            </p>
-            <p className="text-xs text-slate-500">{branch.address}</p>
-          </div>
-          <Button variant="brand" size="lg" fullWidth onClick={handleAddToCalendar}>
-            <CalendarPlus className="h-5 w-5" />
-            Add to calendar
-          </Button>
-        </div>
-      )}
-
-      {/* Success State: CANCELLED */}
-      {outcome === 'cancelled' && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 text-center space-y-5 shadow-xs animate-modal-in"
-        >
-          <div className="mx-auto h-16 w-16 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500">
-            <XCircle className="h-9 w-9" />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-xl font-bold text-slate-900">Cancelled.</h2>
-            <p className="text-sm text-slate-500">
-              Your {appointment.serviceName} appointment has been released.
-            </p>
-          </div>
-          <Link to={`/book/${branch.slug}`} className="block">
-            <Button variant="brand" size="lg" fullWidth>
+          <p className="text-[15px] text-[#465B56]">
+            Confirmation links expire after the visit passes or if the slot was replaced.
+          </p>
+          <div className="pt-2">
+            <Link
+              to="/book/avondale-main"
+              className={buttonClasses({ variant: 'primary', size: 'lg', tone: 'light' })}
+            >
               Book again
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </Link>
+            </Link>
+          </div>
         </div>
-      )}
+      ) : (
+        <div className="rounded-[14px] border border-[#E4DDD0] bg-[#FFFFFF] p-6 sm:p-7 space-y-5 rw-elev">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[12px] text-[#5A6C68]">
+              Ref {payload.appointment.refCode}
+            </span>
+            <StatusPill status={payload.appointment.status} />
+          </div>
 
-      {/* Default Actionable View */}
-      {outcome === 'idle' && (
-        <>
-          {/* Appointment card with high-contrast sunlight-readable dark-teal gradient hero */}
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-            <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900 text-white px-5 sm:px-6 py-5 flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs text-teal-200/90">{formatFullDate(appointment.date)}</p>
-                <p className="font-mono text-2xl sm:text-3xl font-bold tracking-tight tabular-nums mt-0.5">
-                  {appointment.startTime}
-                  <span className="text-sm font-normal text-slate-300 ml-1.5">
-                    – {appointment.endTime}
-                  </span>
-                </p>
-              </div>
-              <span className="font-mono text-xs text-teal-200/80 shrink-0">
-                {appointment.refCode}
-              </span>
+          <div>
+            <h1 className="font-display text-[28px] font-semibold leading-tight text-[#0B1F1C]">
+              Hi {payload.appointment.patientName.split(' ')[0]}, can you still make it?
+            </h1>
+            <p className="mt-2 text-[15px] text-[#465B56]">
+              {payload.appointment.serviceName} with {payload.appointment.providerName}
+            </p>
+          </div>
+
+          <div className="rounded-[10px] border border-[#E4DDD0] bg-[#FAF7F2] p-4">
+            <div className="font-mono tabular-nums text-[16px] font-semibold text-[#0B1F1C]">
+              {formatFullDate(payload.appointment.date)}
             </div>
-
-            <div className="p-5 sm:p-6 space-y-4">
-              <div className="pb-3.5 border-b border-slate-100">
-                <h2 className="text-base sm:text-lg font-semibold text-slate-900">
-                  {appointment.serviceName}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">For {appointment.patientName}</p>
-              </div>
-
-              <dl className="space-y-3 text-sm">
-                <div className="flex items-center gap-3 text-slate-700">
-                  <User className="h-4 w-4 text-slate-400 shrink-0" />
-                  <dt className="sr-only">Provider</dt>
-                  <dd className="font-medium text-slate-900">{appointment.providerName}</dd>
-                </div>
-                <div className="flex items-start gap-3 text-slate-700">
-                  <MapPin className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
-                  <dt className="sr-only">Address</dt>
-                  <dd>
-                    <span className="font-medium text-slate-900">{branch.name}</span>
-                    <span className="block text-xs text-slate-500 mt-0.5">{branch.address}</span>
-                  </dd>
-                </div>
-              </dl>
-
-              {appointment.depositPaid && appointment.paymentMethod && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <PaymentMethodLogo method={appointment.paymentMethod} size="sm" />
-                    <span className="text-xs font-semibold text-emerald-950 truncate">
-                      {DISCHUB_METHODS[appointment.paymentMethod].name} deposit paid
-                    </span>
-                  </div>
-                  <span className="font-mono text-xs font-bold text-emerald-900 tabular-nums shrink-0">
-                    {formatCurrency(appointment.depositAmountCents ?? 0)}
-                  </span>
-                </div>
-              )}
+            <div className="font-mono tabular-nums text-[15px] text-[#0F766E] font-semibold mt-0.5">
+              {payload.appointment.startTime} – {payload.appointment.endTime}
+            </div>
+            <div className="text-[13px] text-[#5A6C68] mt-1">
+              {payload.branch.name} · {payload.branch.address}
             </div>
           </div>
 
-          {/* Two large buttons (stacked mobile) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-2.5">
             <Button
-              variant="brand"
+              variant="primary"
               size="lg"
               fullWidth
-              loading={submitting && !showAlternatives}
-              onClick={handleConfirmComing}
+              tone="light"
+              loading={busy}
+              onClick={() => void handleConfirm()}
             >
-              Yes, I&apos;m coming
+              <FlatCheck size={16} strokeWidth={2.8} />
+              Yes, I’m coming
             </Button>
+
             <Button
               variant="secondary"
               size="lg"
               fullWidth
+              tone="light"
+              disabled={busy}
               onClick={() => setShowAlternatives((s) => !s)}
             >
-              {showAlternatives ? 'Keep current time' : 'I need to reschedule'}
+              I need to reschedule
             </Button>
           </div>
 
-          {/* 3 alternative slots revealed inline */}
           {showAlternatives && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3 shadow-xs animate-modal-in">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">Pick a new time</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Tap one of the next available slots with {appointment.providerName}:
-                </p>
-              </div>
-              {alternativeSlots.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  No quick alternatives open right now. Please cancel and pick a custom date.
+            <div className="rounded-[10px] border border-[#E4DDD0] bg-[#FAF7F2] p-4 space-y-2.5">
+              <p className="text-[13px] font-semibold text-[#0B1F1C]">
+                Pick a new time (updates immediately)
+              </p>
+              {payload.alternativeSlots.length === 0 ? (
+                <p className="text-[13px] text-[#465B56]">
+                  No open slots in the next five days. Please call {payload.branch.phone}.
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {alternativeSlots.map((slot) => (
+                  {payload.alternativeSlots.slice(0, 3).map((slot) => (
                     <button
                       key={`${slot.date}-${slot.startTime}`}
                       type="button"
-                      disabled={submitting}
-                      onClick={() => handleSelectAlternative(slot)}
-                      className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+                      disabled={busy}
+                      onClick={() => void handleReschedule(slot.date, slot.startTime)}
+                      className="rw-press w-full min-h-[48px] rounded-[8px] border border-[#E4DDD0] bg-[#FFFFFF] hover:border-[#0F766E] px-4 py-2.5 flex items-center justify-between text-left cursor-pointer"
                     >
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">
-                          {formatLongDate(slot.date)}
-                        </p>
-                        <p className="text-xs text-slate-500">{slot.providerName}</p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                          {slot.startTime}
-                        </span>
-                        <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                      </div>
+                      <span className="font-mono tabular-nums text-[14px] font-semibold text-[#0B1F1C]">
+                        {formatLongDate(slot.date)} · {slot.startTime}
+                      </span>
+                      <span className="text-[13px] font-medium text-[#0F766E]">
+                        Choose
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -390,50 +204,28 @@ export function PatientConfirmPage() {
             </div>
           )}
 
-          {/* Bottom text link: Cancel appointment + Clinic phone */}
-          <div className="pt-2 text-center space-y-3">
+          <div className="pt-2 text-center">
             <button
               type="button"
-              onClick={() => setCancelDialogOpen(true)}
-              className="min-h-[44px] px-4 rounded-xl text-sm font-medium text-slate-500 hover:text-red-700 underline underline-offset-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              onClick={() => setCancelOpen(true)}
+              className="text-[13px] text-[#5A6C68] hover:text-[#B91C1C] underline underline-offset-4 cursor-pointer"
             >
-              Cancel appointment
+              Cancel this appointment
             </button>
-            <p className="text-xs text-slate-400 inline-flex items-center justify-center gap-1.5">
-              <Phone className="h-3 w-3" aria-hidden="true" />
-              <span>
-                Questions? Call{' '}
-                <a
-                  href={`tel:${branch.phone.replace(/\s+/g, '')}`}
-                  className="text-slate-600 hover:text-slate-900 underline-offset-2 hover:underline"
-                >
-                  {branch.phone}
-                </a>
-              </span>
-            </p>
           </div>
-        </>
+        </div>
       )}
 
-      {/* Cancel confirmation dialog */}
       <Dialog
-        open={cancelDialogOpen}
-        onClose={() => setCancelDialogOpen(false)}
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
         title="Cancel this appointment?"
-        description={`This will cancel your ${appointment.serviceName} on ${formatLongDate(
-          appointment.date
-        )} at ${appointment.startTime} and release the slot.`}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setCancelDialogOpen(false)}>
-              Keep appointment
-            </Button>
-            <Button variant="danger" loading={submitting} onClick={handleConfirmCancel}>
-              Yes, cancel
-            </Button>
-          </>
-        }
+        description="Your slot will be released for another patient waiting for an earlier visit."
+        confirmLabel="Yes, cancel visit"
+        confirmVariant="danger"
+        loading={busy}
+        onConfirm={() => void handleCancel()}
       />
-    </div>
+    </PublicLinkShell>
   );
 }

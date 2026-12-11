@@ -3,26 +3,80 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Remindwell — Appointment Scheduling & Patient Confirmation</title>
+    <title>Remindwell — Every clinic chair filled, confirmed, and paid before arrival</title>
     <meta
       name="description"
-      content="Clinical appointment reminders, daily schedule operations, online booking, and patient confirmation."
+      content="Appointment scheduling for clinics in Zimbabwe. Automated WhatsApp confirmations, no-show reduction, and local EcoCash, InnBucks, and ZimSwitch deposits via Dischub."
     />
-    <meta property="og:title" content="Remindwell — Appointment Scheduling & Patient Confirmation" />
-    <meta
-      property="og:description"
-      content="Clinical appointment reminders, daily schedule operations, online booking, and patient confirmation."
+    <link rel="canonical" href="https://remindwell.co.zw/" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1F1C'/%3E%3Cpath d='M8.5 16.5L13.8 21.8L23.8 10.6' fill='none' stroke='%23D1FAE5' stroke-width='3.4' stroke-linecap='butt' stroke-linejoin='miter'/%3E%3C/svg%3E"
     />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Remindwell" />
+    <meta
+      property="og:title"
+      content="Remindwell — Every clinic chair filled, confirmed, and paid before arrival"
+    />
+    <meta
+      property="og:description"
+      content="Appointment scheduling for clinics in Zimbabwe. Automated WhatsApp confirmations, no-show reduction, and local EcoCash, InnBucks, and ZimSwitch deposits."
+    />
+    <meta property="og:image" content="/og-remindwell.svg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Remindwell — Every clinic chair filled, confirmed, and paid before arrival"
+    />
+    <meta
+      name="twitter:description"
+      content="Automated WhatsApp confirmations, no-show reduction, and local EcoCash, InnBucks, and ZimSwitch deposits for clinics in Zimbabwe."
+    />
+    <meta name="twitter:image" content="/og-remindwell.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "name": "Remindwell",
+            "url": "https://remindwell.co.zw",
+            "email": "hello@remindwell.co.zw",
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "42 King George Road, Avondale",
+              "addressLocality": "Harare",
+              "addressCountry": "ZW"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Remindwell",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "description": "Clinic scheduling, WhatsApp confirmations, cancellation backfill, and local Dischub deposits for medical and dental practices in Zimbabwe.",
+            "offers": {
+              "@type": "AggregateOffer",
+              "lowPrice": "49",
+              "highPrice": "299",
+              "priceCurrency": "USD"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-teal-100 selection:text-teal-900">
+  <body class="bg-[#FAF7F2] text-[#071412] antialiased selection:bg-[#D1FAE5] selection:text-[#071412]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

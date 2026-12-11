@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /app/
+Disallow: /superadmin
+
+Sitemap: https://remindwell.co.zw/sitemap.xml

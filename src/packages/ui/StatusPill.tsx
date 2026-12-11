@@ -1,47 +1,52 @@
-import {
-  Clock,
-  CheckCircle2,
-  CalendarClock,
-  Ban,
-  UserX,
-  CheckCheck,
-} from 'lucide-react';
+import React from 'react';
+import { Clock, RefreshCw, X, AlertTriangle } from 'lucide-react';
 import type { AppointmentStatus } from '../core/schemas/remindwell';
+import { FlatCheck } from './Brand';
 
-export const STATUS_LABELS: Record<AppointmentStatus, string> = {
-  booked: 'Booked',
-  confirmed: 'Confirmed',
-  rescheduled: 'Rescheduled',
-  cancelled: 'Cancelled',
-  no_show: 'No-show',
-  attended: 'Attended',
-};
-
-export const STATUS_PILL_CLASSES: Record<AppointmentStatus, string> = {
-  booked: 'bg-blue-50 text-blue-700 border-blue-200/90',
-  confirmed: 'bg-emerald-50 text-emerald-700 border-emerald-200/90',
-  rescheduled: 'bg-amber-50 text-amber-800 border-amber-200/90',
-  cancelled: 'bg-slate-100 text-slate-600 border-slate-200/90',
-  no_show: 'bg-red-50 text-red-700 border-red-200/90',
-  attended: 'bg-emerald-900 text-emerald-50 border-emerald-900',
-};
-
-export const STATUS_ACCENT_BAR: Record<AppointmentStatus, string> = {
-  booked: 'bg-blue-500',
-  confirmed: 'bg-emerald-500',
-  rescheduled: 'bg-amber-500',
-  cancelled: 'bg-slate-400',
-  no_show: 'bg-red-500',
-  attended: 'bg-emerald-900',
-};
-
-const STATUS_ICONS: Record<AppointmentStatus, typeof Clock> = {
-  booked: Clock,
-  confirmed: CheckCircle2,
-  rescheduled: CalendarClock,
-  cancelled: Ban,
-  no_show: UserX,
-  attended: CheckCheck,
+const STATUS_META: Record<
+  AppointmentStatus,
+  {
+    label: string;
+    classes: string;
+    icon: 'check' | 'clock' | 'rescheduled' | 'cancelled' | 'no_show';
+  }
+> = {
+  booked: {
+    label: 'Unconfirmed',
+    classes:
+      'bg-[#F2EDE3] text-[#334642] border-[#DFD7C8] dark:bg-[#122B27] dark:text-[#C5DAD5] dark:border-[#1E4039]',
+    icon: 'clock',
+  },
+  confirmed: {
+    label: 'Confirmed',
+    classes:
+      'bg-[#D1FAE5] text-[#065F46] border-[#A7F3D0] dark:bg-[#0D352D] dark:text-[#A7F3D0] dark:border-[#195346]',
+    icon: 'check',
+  },
+  attended: {
+    label: 'Attended',
+    classes:
+      'bg-[#0F766E] text-[#FAF8F5] border-[#0F766E] dark:bg-[#0F766E] dark:text-[#FAF8F5] dark:border-[#149187]',
+    icon: 'check',
+  },
+  rescheduled: {
+    label: 'Rescheduled',
+    classes:
+      'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A] dark:bg-[#33230E] dark:text-[#FCD34D] dark:border-[#563B16]',
+    icon: 'rescheduled',
+  },
+  no_show: {
+    label: 'No-show',
+    classes:
+      'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA] dark:bg-[#381417] dark:text-[#FCA5A5] dark:border-[#602126]',
+    icon: 'no_show',
+  },
+  cancelled: {
+    label: 'Cancelled',
+    classes:
+      'bg-[#EFEAE0] text-[#5A6C68] border-[#DFD7C8] dark:bg-[#0F201D] dark:text-[#7E9B94] dark:border-[#1A3933]',
+    icon: 'cancelled',
+  },
 };
 
 export interface StatusPillProps {
@@ -50,13 +55,21 @@ export interface StatusPillProps {
 }
 
 export function StatusPill({ status, className = '' }: StatusPillProps) {
-  const Icon = STATUS_ICONS[status];
+  const cfg = STATUS_META[status];
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap shrink-0 ${STATUS_PILL_CLASSES[status]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2 py-0.5 text-[11px] font-medium tracking-[0.01em] leading-5 whitespace-nowrap ${cfg.classes} ${className}`}
     >
-      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-      {STATUS_LABELS[status]}
+      {cfg.icon === 'check' && <FlatCheck size={11} strokeWidth={3} />}
+      {cfg.icon === 'clock' && <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />}
+      {cfg.icon === 'rescheduled' && (
+        <RefreshCw className="w-3 h-3 shrink-0" aria-hidden="true" />
+      )}
+      {cfg.icon === 'no_show' && (
+        <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+      )}
+      {cfg.icon === 'cancelled' && <X className="w-3 h-3 shrink-0" aria-hidden="true" />}
+      <span>{cfg.label}</span>
     </span>
   );
 }
